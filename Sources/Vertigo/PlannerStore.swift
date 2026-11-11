@@ -103,8 +103,11 @@ final class PlannerStore: ObservableObject {
     func upsertFixedTask(_ task: FixedTask) -> Bool {
         var fixed = task
         fixed.title = fixed.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let others = fixed.isEnabled ? fixedTasks.filter(\.isEnabled).map(\.template) : []
-        do { try DayPlan.validate(fixed.template, among: others) }
+        let others = fixedTasks.filter { !fixed.weekdays.isDisjoint(with: $0.weekdays) }.map(\.template)
+        do {
+            guard !fixed.weekdays.isEmpty else { throw PlanError.invalidWeekdays }
+            try DayPlan.validate(fixed.template, among: others)
+        }
         catch { message = error.localizedDescription; return false }
         var next = data
         var templates = next.fixedTasks ?? []
@@ -114,13 +117,6 @@ final class PlannerStore: ObservableObject {
         next.fixedTasks = templates
         reconcileFixedTasks(in: &next, for: managedDayKeys, changed: [fixed.id])
         return persist(next)
-    }
-
-    @discardableResult
-    func setFixedTaskEnabled(_ task: FixedTask, _ enabled: Bool) -> Bool {
-        var next = task
-        next.isEnabled = enabled
-        return upsertFixedTask(next)
     }
 
     @discardableResult
@@ -198,7 +194,7 @@ final class PlannerStore: ObservableObject {
             var applied = next.fixedTaskDays[key] ?? []
             for index in tasks.indices.reversed() {
                 guard let id = tasks[index].fixedTaskID, changed.contains(id), !tasks[index].isComplete else { continue }
-                guard let fixed = templates.first(where: { $0.id == id }), fixed.isEnabled else {
+                guard let fixed = templates.first(where: { $0.id == id }), fixed.occurs(on: key) else {
                     tasks.remove(at: index)
                     applied.remove(id)
                     continue
@@ -206,7 +202,7 @@ final class PlannerStore: ObservableObject {
                 let updated = fixed.instance(id: tasks[index].id)
                 if (try? DayPlan.validate(updated, among: tasks)) != nil { tasks[index] = updated }
             }
-            for fixed in templates where fixed.isEnabled && !applied.contains(fixed.id) {
+            for fixed in templates where fixed.occurs(on: key) && !applied.contains(fixed.id) {
                 if let index = tasks.firstIndex(where: { $0.fixedTaskID == fixed.id || ($0.fixedTaskID == nil && fixed.matches($0)) }) {
                     tasks[index].fixedTaskID = fixed.id
                     applied.insert(fixed.id)

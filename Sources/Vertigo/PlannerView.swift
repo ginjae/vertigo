@@ -41,14 +41,16 @@ struct PlannerView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
             ToolbarItem {
-                Button("고정 할 일 관리", systemImage: "pin") {
+                Button {
                     newTaskFocused = false
                     showingCalendar = false
                     drag.reset()
                     showingFixedTasks = true
+                } label: {
+                    Label("고정 할 일 관리", systemImage: "pin").padding(.trailing, 10)
                 }
                 .labelStyle(.titleAndIcon)
-                .help("매일 반복할 할 일 관리")
+                .help("반복할 요일과 시간 관리")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {

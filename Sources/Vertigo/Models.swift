@@ -28,13 +28,44 @@ struct DayTask: Codable, Identifiable, Equatable {
     }
 }
 
+enum Weekday: Int, Codable, CaseIterable, Identifiable {
+    case sunday = 1, monday, tuesday, wednesday, thursday, friday, saturday
+
+    var id: Self { self }
+    static let displayOrder: [Self] = [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday]
+    static let everyDay = Set(allCases)
+
+    var title: String {
+        switch self {
+        case .monday: "월"
+        case .tuesday: "화"
+        case .wednesday: "수"
+        case .thursday: "목"
+        case .friday: "금"
+        case .saturday: "토"
+        case .sunday: "일"
+        }
+    }
+}
+
 struct FixedTask: Codable, Identifiable, Equatable {
     var id = UUID()
     var title: String
     var duration = 30
     var kind = TaskKind.life
     var startMinute: Int? = 9 * 60
-    var isEnabled = true
+    var weekdays = Weekday.everyDay
+
+    var recurrenceLabel: String {
+        if weekdays == Weekday.everyDay { return "매일" }
+        if weekdays.isEmpty { return "요일 미선택" }
+        return Weekday.displayOrder.filter { weekdays.contains($0) }.map(\.title).joined(separator: " · ")
+    }
+
+    func occurs(on dayKey: String) -> Bool {
+        guard let weekday = DayPlan.weekday(for: dayKey) else { return false }
+        return weekdays.contains(weekday)
+    }
 
     var template: DayTask {
         DayTask(id: id, title: title, duration: duration, kind: kind, startMinute: startMinute)
@@ -46,6 +77,27 @@ struct FixedTask: Codable, Identifiable, Equatable {
 
     func matches(_ task: DayTask) -> Bool {
         title == task.title && duration == task.duration && kind == task.kind && startMinute == task.startMinute
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, duration, kind, startMinute, weekdays }
+    private enum LegacyCodingKeys: String, CodingKey { case isEnabled }
+}
+
+extension FixedTask {
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        title = try values.decode(String.self, forKey: .title)
+        duration = try values.decode(Int.self, forKey: .duration)
+        kind = try values.decode(TaskKind.self, forKey: .kind)
+        startMinute = try values.decodeIfPresent(Int.self, forKey: .startMinute)
+        if let saved = try values.decodeIfPresent(Set<Weekday>.self, forKey: .weekdays) {
+            weekdays = saved
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            // Keep previously paused tasks unplaced until the user chooses their weekdays.
+            weekdays = try legacy.decodeIfPresent(Bool.self, forKey: .isEnabled) == false ? [] : Weekday.everyDay
+        }
     }
 }
 
@@ -77,12 +129,13 @@ struct TaskPlacement: Equatable {
 }
 
 enum PlanError: LocalizedError, Equatable {
-    case invalidTitle, invalidDuration, outsideDay, overlap(String), missingTask
+    case invalidTitle, invalidDuration, invalidWeekdays, outsideDay, overlap(String), missingTask
 
     var errorDescription: String? {
         switch self {
         case .invalidTitle: "할 일의 이름을 입력해 주세요."
         case .invalidDuration: "소요 시간은 15분부터 12시간까지, 15분 단위로 설정해 주세요."
+        case .invalidWeekdays: "반복할 요일을 하나 이상 선택해 주세요."
         case .outsideDay: "시간 블록은 00:00부터 24:00 사이에 배치해 주세요."
         case .overlap(let title): "‘\(title)’ 일정과 시간이 겹칩니다. 다른 시간에 놓아 주세요."
         case .missingTask: "이 날짜에서 할 일을 찾을 수 없습니다."
@@ -99,6 +152,13 @@ enum DayPlan {
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    static func weekday(for dayKey: String, calendar: Calendar = .current) -> Weekday? {
+        let parts = dayKey.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3,
+              let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return nil }
+        return Weekday(rawValue: calendar.component(.weekday, from: date))
     }
 
     /// Civil-clock minutes keep the grid at 00:00–24:00 even across DST changes.

@@ -10,7 +10,7 @@ struct FixedTasksTests {
         try run(PlanRepository(url: folder.appendingPathComponent("plans.json")))
     }
 
-    @Test func managementAddsEditsDisablesReenablesAndDeletesPersistedTasks() throws {
+    @Test func managementAddsEditsChangesWeekdaysAndDeletesPersistedTasks() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
             var fixed = FixedTask(title: "하루 정리", duration: 15, startMinute: 1260)
@@ -23,11 +23,14 @@ struct FixedTasksTests {
             #expect(store.tasks.first?.id == originalID)
             #expect(store.tasks.first?.title == fixed.title)
             #expect(store.tasks.first?.startMinute == 1320)
-            #expect(store.setFixedTaskEnabled(fixed, false))
+            let twoDaysLater = try #require(Calendar.current.date(byAdding: .day, value: 2, to: store.selectedDate))
+            fixed.weekdays = [try #require(DayPlan.weekday(for: DayPlan.dayKey(twoDaysLater)))]
+            #expect(store.upsertFixedTask(fixed))
             #expect(store.tasks.isEmpty)
             store.stepDay(1)
             #expect(store.tasks.isEmpty)
-            #expect(store.setFixedTaskEnabled(fixed, true))
+            fixed.weekdays = Weekday.everyDay
+            #expect(store.upsertFixedTask(fixed))
             #expect(store.tasks.count == 1)
             let reopened = PlannerStore(repository: repository)
             #expect(reopened.fixedTasks == [fixed])
@@ -84,8 +87,11 @@ struct FixedTasksTests {
             store.remove(lunch)
             #expect(store.returnToUnscheduled(dinner.id))
             var fixedLunch = try #require(store.fixedTasks.first { $0.title == "점심시간" })
-            #expect(store.setFixedTaskEnabled(fixedLunch, false))
+            let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: store.selectedDate))
+            fixedLunch.weekdays = [try #require(DayPlan.weekday(for: DayPlan.dayKey(tomorrow)))]
+            #expect(store.upsertFixedTask(fixedLunch))
             fixedLunch.title = "점심 식사"
+            fixedLunch.weekdays = Weekday.everyDay
             #expect(store.upsertFixedTask(fixedLunch))
             #expect(store.tasks.count == 1)
             #expect(store.tasks.first?.id == dinner.id)
@@ -138,16 +144,115 @@ struct FixedTasksTests {
         }
     }
 
-    @Test func disabledOverlappingTasksCanBeSavedButCannotBeEnabled() throws {
+    @Test func identicalTimesAreAllowedOnlyOnSeparateWeekdays() throws {
         try withRepository { repository in
-            let store = PlannerStore(repository: repository)
-            let fixed = FixedTask(title: "다른 점심", startMinute: 720, isEnabled: false)
-            #expect(store.upsertFixedTask(fixed))
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let monday = FixedTask(title: "월요일 회의", startMinute: 540, weekdays: [.monday])
+            var tuesday = FixedTask(title: "화요일 회의", startMinute: 540, weekdays: [.tuesday])
+            #expect(store.upsertFixedTask(monday))
+            #expect(store.upsertFixedTask(tuesday))
             let before = store.data
-            #expect(!store.setFixedTaskEnabled(fixed, true))
+            tuesday.weekdays.insert(.monday)
+            #expect(!store.upsertFixedTask(tuesday))
             #expect(store.data == before)
-            #expect(store.fixedTasks.first { $0.id == fixed.id }?.isEnabled == false)
+            #expect(store.message == PlanError.overlap(monday.title).localizedDescription)
+            tuesday.weekdays = []
+            #expect(!store.upsertFixedTask(tuesday))
+            #expect(store.message == PlanError.invalidWeekdays.localizedDescription)
+            #expect(store.data == before)
         }
+    }
+
+    @Test func selectedWeekdaysRepeatAcrossWeeksAndRelaunches() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let fixed = FixedTask(title: "운동", duration: 45, startMinute: 540,
+                                  weekdays: [.monday, .wednesday, .friday])
+            #expect(store.upsertFixedTask(fixed))
+            for _ in 0..<14 {
+                store.stepDay(1)
+                let weekday = try #require(Weekday(rawValue: Calendar.current.component(.weekday, from: store.selectedDate)))
+                #expect(store.tasks.count == (fixed.weekdays.contains(weekday) ? 1 : 0))
+                #expect(store.tasks.allSatisfy { $0.fixedTaskID == fixed.id && $0.startMinute == 540 })
+            }
+            let reopened = PlannerStore(repository: repository)
+            #expect(reopened.fixedTasks == [fixed])
+            #expect(reopened.data.days == store.data.days)
+            #expect(fixed.recurrenceLabel == "월 · 수 · 금")
+        }
+    }
+
+    @Test func weekdayChangesKeepCompletedPastAndDaySpecificExceptions() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            var fixed = FixedTask(title: "일일 확인", startMinute: 540)
+            #expect(store.upsertFixedTask(fixed))
+            let completed = try #require(store.tasks.first)
+            store.toggle(completed)
+            let today = DayPlan.dayKey(store.selectedDate)
+            let completedPlan = store.tasks
+            store.stepDay(-1)
+            let pastKey = DayPlan.dayKey(store.selectedDate)
+            let past = store.tasks
+            store.stepDay(2)
+            var custom = try #require(store.tasks.first)
+            custom.startMinute = 600
+            #expect(store.upsert(custom))
+            let customKey = DayPlan.dayKey(store.selectedDate)
+            let customPlan = store.tasks
+            store.stepDay(1)
+            store.remove(try #require(store.tasks.first))
+            let deletedKey = DayPlan.dayKey(store.selectedDate)
+            store.stepDay(1)
+            let removedKey = DayPlan.dayKey(store.selectedDate)
+            store.stepDay(1)
+            let retainedKey = DayPlan.dayKey(store.selectedDate)
+            let retained = store.tasks
+            fixed.weekdays = [try #require(DayPlan.weekday(for: retainedKey))]
+            #expect(store.upsertFixedTask(fixed))
+            #expect(store.data.days[today] == completedPlan)
+            #expect(store.data.days[pastKey] == past)
+            #expect(store.data.days[customKey] == customPlan)
+            #expect(store.data.days[deletedKey]?.isEmpty == true)
+            #expect(store.data.days[removedKey]?.isEmpty == true)
+            #expect(store.data.days[retainedKey] == retained)
+            fixed.weekdays = Weekday.everyDay
+            #expect(store.upsertFixedTask(fixed))
+            #expect(store.data.days[removedKey]?.count == 1)
+            #expect(store.data.days[deletedKey]?.isEmpty == true)
+            #expect(store.data.days[customKey] == customPlan)
+            #expect(store.data.days[today] == completedPlan)
+            #expect(store.data.days[pastKey] == past)
+        }
+    }
+
+    @Test func legacyRepeatSwitchMigratesWithoutReactivatingPausedTasks() throws {
+        for enabled in [true, false] {
+            try withRepository { repository in
+                let original = FixedTask(title: "기존 고정 할 일", startMinute: 540)
+                var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+                object.removeValue(forKey: "weekdays")
+                object["isEnabled"] = enabled
+                let migrated = try JSONDecoder().decode(FixedTask.self, from: JSONSerialization.data(withJSONObject: object))
+                #expect(migrated.weekdays == (enabled ? Weekday.everyDay : []))
+                try repository.save(PlannerData(fixedTasks: [migrated]))
+                let store = PlannerStore(repository: repository)
+                #expect(store.tasks.count == (enabled ? 1 : 0))
+                let reopened = PlannerStore(repository: repository)
+                #expect(reopened.fixedTasks == [migrated])
+                let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(migrated)) as? [String: Any])
+                #expect(encoded["isEnabled"] == nil)
+                #expect(encoded["weekdays"] != nil)
+            }
+        }
+    }
+
+    @Test func weekdayUsesTheLocalCalendarAndHandlesSunday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Seoul"))
+        #expect(DayPlan.weekday(for: "2026-11-09", calendar: calendar) == .monday)
+        #expect(DayPlan.weekday(for: "2026-11-14", calendar: calendar) == .saturday)
+        #expect(DayPlan.weekday(for: "2026-11-15", calendar: calendar) == .sunday)
     }
 
     @Test func untimedFixedTasksCanBeAssignedATimeLater() throws {

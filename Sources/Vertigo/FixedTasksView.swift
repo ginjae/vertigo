@@ -10,7 +10,7 @@ struct FixedTasksView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("고정 할 일 관리").font(.system(size: 24, weight: .semibold))
-                    Text("매일 반복할 할 일을 관리하세요.")
+                    Text("반복할 요일과 시간을 관리하세요.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -22,7 +22,7 @@ struct FixedTasksView: View {
             if store.fixedTasks.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "pin").font(.system(size: 32, weight: .light)).foregroundStyle(.secondary)
-                    Text("매일의 기본 계획을 만들어 보세요.").font(.headline)
+                    Text("반복할 기본 계획을 만들어 보세요.").font(.headline)
                     Text("식사, 운동, 하루 정리처럼 반복되는 일을 추가할 수 있어요.")
                         .foregroundStyle(.secondary)
                 }
@@ -42,14 +42,10 @@ struct FixedTasksView: View {
                                     Label(task.startMinute == nil ? "시간 미지정" : task.template.timeLabel, systemImage: "clock")
                                     Text(durationLabel(task.duration))
                                 }.font(.system(size: 11)).foregroundStyle(.secondary)
+                                Label(task.recurrenceLabel, systemImage: "repeat")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
                             }
-                            .opacity(task.isEnabled ? 1 : 0.5)
                             Spacer()
-                            Toggle("매일 반복", isOn: Binding(
-                                get: { task.isEnabled }, set: { _ = store.setFixedTaskEnabled(task, $0) }
-                            ))
-                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                            .accessibilityLabel("\(task.title) 매일 반복")
                             Button("수정") { editor = task }
                                 .accessibilityLabel("고정 할 일 수정: \(task.title)")
                             Button("삭제", systemImage: "trash") { _ = store.removeFixedTask(task) }
@@ -94,7 +90,8 @@ private struct FixedTaskEditor: View {
     @ObservedObject var store: PlannerStore
     let original: FixedTask
     @State private var draft: DayTask
-    @State private var enabled: Bool
+    @State private var repeatEveryDay: Bool
+    @State private var weekdays: Set<Weekday>
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -103,7 +100,9 @@ private struct FixedTaskEditor: View {
         self.store = store
         self.original = original
         _draft = State(initialValue: original.template)
-        _enabled = State(initialValue: original.isEnabled)
+        _repeatEveryDay = State(initialValue: original.weekdays == Weekday.everyDay)
+        _weekdays = State(initialValue: original.weekdays == Weekday.everyDay
+                          ? [.monday, .tuesday, .wednesday, .thursday, .friday] : original.weekdays)
     }
 
     private var existing: Bool { store.fixedTasks.contains { $0.id == original.id } }
@@ -111,11 +110,31 @@ private struct FixedTaskEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(existing ? "고정 할 일 수정" : "고정 할 일 추가").font(.title2.weight(.semibold))
-            TextField("매일 어떤 일을 할까요?", text: $draft.title)
+            TextField("어떤 일을 반복할까요?", text: $draft.title)
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("고정 할 일 이름")
             Form {
-                Toggle("매일 반복", isOn: $enabled)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("반복")
+                    Picker("반복", selection: $repeatEveryDay) {
+                        Text("매일").tag(true)
+                        Text("특정 요일").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if !repeatEveryDay {
+                        HStack(spacing: 7) {
+                            ForEach(Weekday.displayOrder) { weekday in
+                                Toggle(isOn: Binding(
+                                    get: { weekdays.contains(weekday) },
+                                    set: { if $0 { weekdays.insert(weekday) } else { weekdays.remove(weekday) } }
+                                )) { Text(weekday.title).frame(minWidth: 22) }
+                                .toggleStyle(.button)
+                                .accessibilityLabel("\(weekday.title)요일 반복")
+                            }
+                        }
+                        Text("반복할 요일을 여러 개 선택할 수 있어요.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 TaskScheduleFields(task: $draft)
             }.formStyle(.grouped)
             if let errorText {
@@ -125,18 +144,20 @@ private struct FixedTaskEditor: View {
                 Spacer()
                 Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
-                    .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!repeatEveryDay && weekdays.isEmpty))
             }
         }
         .padding(26).frame(width: 420)
         .onAppear { titleFocused = true }
         .onChange(of: draft) { errorText = nil }
-        .onChange(of: enabled) { errorText = nil }
+        .onChange(of: repeatEveryDay) { errorText = nil }
+        .onChange(of: weekdays) { errorText = nil }
     }
 
     private func save() {
         let task = FixedTask(id: original.id, title: draft.title, duration: draft.duration,
-                             kind: draft.kind, startMinute: draft.startMinute, isEnabled: enabled)
+                             kind: draft.kind, startMinute: draft.startMinute,
+                             weekdays: repeatEveryDay ? Weekday.everyDay : weekdays)
         if store.upsertFixedTask(task) { dismiss() }
         else { errorText = store.message; store.message = nil }
     }
