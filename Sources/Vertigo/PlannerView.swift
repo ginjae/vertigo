@@ -41,15 +41,12 @@ struct PlannerView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
             ToolbarItem {
-                Button {
+                ActionButton(title: "고정 할 일 관리", systemImage: "pin") {
                     newTaskFocused = false
                     showingCalendar = false
                     drag.reset()
                     showingFixedTasks = true
-                } label: {
-                    Label("고정 할 일 관리", systemImage: "pin").padding(.trailing, 10)
                 }
-                .labelStyle(.titleAndIcon)
                 .help("반복할 요일과 시간 관리")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
@@ -71,14 +68,16 @@ struct PlannerView: View {
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 Button { showingCalendar.toggle() } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: ControlLayout.spacing) {
                         Image(systemName: "calendar")
+                            .frame(width: ControlLayout.iconWidth)
                         Text(store.selectedDate.formatted(.dateTime.locale(Locale(identifier: "ko_KR"))
                             .year().month(.twoDigits).day(.twoDigits)))
                             .monospacedDigit()
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, ControlLayout.labelInset)
                 }
                 .help("날짜 선택")
                 .accessibilityLabel("날짜 선택")
@@ -169,31 +168,13 @@ struct PlannerView: View {
                         .accessibilityLabel("새 할 일 이름")
                 }
                 HStack(spacing: 8) {
-                    Picker("분류", selection: $draftKind) {
-                        ForEach(TaskKind.allCases) { kind in
-                            HStack(spacing: 6) {
-                                Image(systemName: "tag")
-                                    .font(.system(size: 10)).foregroundStyle(kind.color)
-                                    .frame(width: 11).accessibilityHidden(true)
-                                Text(kind.title)
-                            }.tag(kind)
-                        }
-                    }
-                    .labelsHidden().frame(width: 90)
-                    .accessibilityLabel("새 할 일 분류")
-                    .help("분류 선택")
-                    Picker("소요 시간", selection: $draftDuration) {
-                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { duration in
-                            HStack(spacing: 6) {
-                                Image(systemName: "clock")
-                                    .font(.system(size: 10)).foregroundStyle(.secondary)
-                                    .frame(width: 11).accessibilityHidden(true)
-                                Text(durationLabel(duration))
-                            }.tag(duration)
-                        }
-                    }.labelsHidden().frame(width: 110).help("소요 시간 선택")
+                    TaskKindPicker(selection: $draftKind)
+                        .labelsHidden().frame(width: 90)
+                        .accessibilityLabel("새 할 일 분류")
+                    TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
+                        .labelsHidden().frame(width: 110)
                     Spacer(minLength: 0)
-                    Button("추가", action: addTask)
+                    ActionButton(title: "추가", action: addTask)
                         .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.controlSize(.small)
             }
@@ -229,7 +210,7 @@ struct PlannerView: View {
             Text("하루의 시작은\n작은 할 일 하나부터.").font(.system(size: 18, weight: .medium)).lineSpacing(4)
             Text("할 일을 적고, 하루 중 어울리는 시간에 놓아 보세요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(4)
-            Button("예시로 둘러보기") { store.addExamples() }.controlSize(.small)
+            ActionButton(title: "예시로 둘러보기") { store.addExamples() }.controlSize(.small)
         }.padding(.horizontal, 6).padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
     }
 

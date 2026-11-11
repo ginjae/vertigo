@@ -28,15 +28,16 @@ struct TaskEditor: View {
             if let errorText { Text(errorText).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if existing {
-                    Button("삭제", role: .destructive) { store.remove(original); dismiss() }
+                    ActionButton(title: "삭제", role: .destructive) { store.remove(original); dismiss() }
                 }
                 Spacer()
-                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
+                ActionButton(title: "취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                ActionButton(title: existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
                     .disabled(task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(26).frame(width: 420)
+        .padding(ControlLayout.sheetInset).frame(width: ControlLayout.editorWidth)
+        .controlSize(.regular)
         .onAppear { titleFocused = true }
         .onChange(of: task) { errorText = nil }
     }
@@ -54,29 +55,34 @@ struct TaskScheduleFields: View {
 
     var body: some View {
         Group {
-            Picker("분류", selection: $task.kind) {
-                ForEach(TaskKind.allCases) { Text($0.title).tag($0) }
+            LabeledContent("분류") {
+                TaskKindPicker(selection: $task.kind)
+                    .labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
             }
-            Picker("소요 시간", selection: $task.duration) {
-                ForEach(Array(stride(from: 15, through: 720, by: 15)), id: \.self) {
-                    Text(durationLabel($0)).tag($0)
-                }
+            LabeledContent("소요 시간") {
+                TaskDurationPicker(selection: $task.duration)
+                    .labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
             }
             Toggle("시간 배치", isOn: Binding(
                 get: { task.startMinute != nil }, set: { task.startMinute = $0 ? 9 * 60 : nil }
-            ))
+            )).toggleStyle(.switch)
             if let start = task.startMinute {
                 HStack {
                     Text("시작 시간")
                     Spacer()
-                    Picker("시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
-                        ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
-                    }.labelsHidden().frame(width: 75)
-                    Text(":")
-                    Picker("분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
-                        ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
-                    }.labelsHidden().frame(width: 75)
+                    HStack(spacing: 6) {
+                        ChoicePicker(title: "시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
+                            ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
+                        }.labelsHidden().frame(width: ControlLayout.timeChoiceWidth)
+                        Text(":")
+                        ChoicePicker(title: "분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
+                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                        }.labelsHidden().frame(width: ControlLayout.timeChoiceWidth)
+                    }
+                    .monospacedDigit()
+                    .frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
                 }
+                .accessibilityElement(children: .contain)
                 LabeledContent("종료 시간", value: clockLabel(start + task.duration))
                     .foregroundStyle(.secondary)
             }

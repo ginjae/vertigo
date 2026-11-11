@@ -14,10 +14,9 @@ struct FixedTasksView: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("고정 할 일 추가", systemImage: "plus") { editor = FixedTask(title: "") }
-                    .controlSize(.large)
+                ActionButton(title: "고정 할 일 추가", systemImage: "plus") { editor = FixedTask(title: "") }
             }
-            .padding(28)
+            .padding(ControlLayout.sheetInset)
 
             if store.fixedTasks.isEmpty {
                 VStack(spacing: 12) {
@@ -46,19 +45,21 @@ struct FixedTasksView: View {
                                     .font(.system(size: 11)).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("수정") { editor = task }
+                            ActionButton(title: "수정") { editor = task }
                                 .accessibilityLabel("고정 할 일 수정: \(task.title)")
-                            Button("삭제", systemImage: "trash") { _ = store.removeFixedTask(task) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
-                                .accessibilityLabel("고정 할 일 삭제: \(task.title)")
+                            IconActionButton(title: "고정 할 일 삭제: \(task.title)", systemImage: "trash") {
+                                _ = store.removeFixedTask(task)
+                            }
+                            .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 10)
+                        .accessibilityElement(children: .contain)
                     }
                 }
                 .listStyle(.inset).scrollContentBackground(.hidden)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
-                .padding(.horizontal, 24).padding(.bottom, 24)
+                .padding(.horizontal, ControlLayout.sheetInset).padding(.bottom, ControlLayout.sheetInset)
             }
 
             Divider()
@@ -70,11 +71,12 @@ struct FixedTasksView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button("완료") { dismiss() }.keyboardShortcut(.cancelAction)
+                ActionButton(title: "완료") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 28).padding(.vertical, 16)
+            .padding(.horizontal, ControlLayout.sheetInset).padding(.vertical, 16)
         }
         .frame(width: 720, height: 480)
+        .controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $editor) { task in FixedTaskEditor(store: store, original: task) }
         .alert("고정 할 일을 확인해 주세요", isPresented: Binding(
@@ -114,20 +116,22 @@ private struct FixedTaskEditor: View {
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("고정 할 일 이름")
             Form {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("반복")
-                    Picker("반복", selection: $repeatEveryDay) {
-                        Text("매일").tag(true)
-                        Text("특정 요일").tag(false)
-                    }.pickerStyle(.segmented).labelsHidden()
-                    if !repeatEveryDay {
-                        HStack(spacing: 7) {
+                LabeledContent("반복") {
+                    ChoicePicker(title: "반복", selection: $repeatEveryDay) {
+                        ChoiceLabel(title: "매일", systemImage: "repeat").tag(true)
+                        ChoiceLabel(title: "특정 요일", systemImage: "calendar").tag(false)
+                    }.labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
+                }
+                if !repeatEveryDay {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: ControlLayout.spacing) {
                             ForEach(Weekday.displayOrder) { weekday in
                                 Toggle(isOn: Binding(
                                     get: { weekdays.contains(weekday) },
                                     set: { if $0 { weekdays.insert(weekday) } else { weekdays.remove(weekday) } }
                                 )) { Text(weekday.title).frame(minWidth: 22) }
                                 .toggleStyle(.button)
+                                .buttonBorderShape(.capsule)
                                 .accessibilityLabel("\(weekday.title)요일 반복")
                             }
                         }
@@ -142,12 +146,13 @@ private struct FixedTaskEditor: View {
             }
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
+                ActionButton(title: "취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                ActionButton(title: existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!repeatEveryDay && weekdays.isEmpty))
             }
         }
-        .padding(26).frame(width: 420)
+        .padding(ControlLayout.sheetInset).frame(width: ControlLayout.editorWidth)
+        .controlSize(.regular)
         .onAppear { titleFocused = true }
         .onChange(of: draft) { errorText = nil }
         .onChange(of: repeatEveryDay) { errorText = nil }
