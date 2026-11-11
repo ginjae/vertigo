@@ -66,13 +66,14 @@ struct EditorValidationNotice: View {
 
 private struct ControlHover<HoverShape: Shape>: ViewModifier {
     let shape: HoverShape
+    let enabled: Bool
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                shape.fill(Color.primary.opacity(isEnabled && hovering ? 0.08 : 0))
+                shape.fill(Color.primary.opacity(enabled && isEnabled && hovering ? 0.08 : 0))
                     .allowsHitTesting(false)
             }
             .contentShape(shape)
@@ -81,8 +82,8 @@ private struct ControlHover<HoverShape: Shape>: ViewModifier {
 }
 
 extension View {
-    func controlHover<HoverShape: Shape>(in shape: HoverShape) -> some View {
-        modifier(ControlHover(shape: shape))
+    func controlHover<HoverShape: Shape>(in shape: HoverShape, enabled: Bool = true) -> some View {
+        modifier(ControlHover(shape: shape, enabled: enabled))
     }
 }
 
@@ -141,6 +142,7 @@ struct IconActionButton: View {
 struct ChoicePicker<Selection: Hashable, Content: View>: View {
     let title: String
     @Binding var selection: Selection
+    var showsHover = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -150,7 +152,7 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
             .controlSize(.regular)
             .padding(.horizontal, ControlLayout.labelInset)
             .padding(.vertical, 3)
-            .controlHover(in: Capsule())
+            .controlHover(in: Capsule(), enabled: showsHover)
     }
 }
 
@@ -207,12 +209,31 @@ struct TaskKindPicker: View {
     let categories: [TaskCategory]
 
     var body: some View {
-        ChoicePicker(title: "분류", selection: $selection) {
-            ForEach(categories) { category in
-                Text("\(category.emoji) \(category.title)").tag(category.id)
+        HStack(spacing: 0) {
+            if let category = categories.first(where: { $0.id == selection }) {
+                CategorySymbolView(category: category, size: 11).padding(.leading, ControlLayout.labelInset)
+            }
+            ChoicePicker(title: "분류", selection: $selection, showsHover: false) {
+                ForEach(categories) { category in Text(category.title).tag(category.id) }
             }
         }
+        .controlHover(in: Capsule())
         .help("분류 선택")
+    }
+}
+
+struct CategorySymbolView: View {
+    let category: TaskCategory
+    var size: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Image(systemName: category.symbol.rawValue)
+            .symbolRenderingMode(.monochrome)
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(category.textColor(in: colorScheme))
+            .frame(width: size + 2, height: size + 2)
+            .accessibilityHidden(true)
     }
 }
 

@@ -24,13 +24,12 @@ struct TaskRowCard: View {
             TaskCompletionButton(task: task, size: 18, color: category.textColor(in: colorScheme), weight: .light, action: toggle)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(category.emoji).font(.system(size: 12)).accessibilityHidden(true)
+                    CategorySymbolView(category: category, size: 11)
                     Text(task.title).font(.system(size: 13, weight: .medium))
                         .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
                         .multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 5) {
-                    Circle().fill(category.color).overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5)).frame(width: 5, height: 5)
                     Text(task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
                         .monospacedDigit()
                 }.font(.system(size: 10)).foregroundStyle(.secondary)
@@ -68,7 +67,7 @@ struct TimelineTaskCard: View {
                 .padding(.vertical, 4)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(category.emoji).font(.system(size: 12)).accessibilityHidden(true)
+                    CategorySymbolView(category: category, size: 11)
                     Text(task.title).font(.system(size: 12, weight: .medium))
                         .strikethrough(task.isComplete).lineLimit(1)
                     if showsCompactTime && task.duration < 30 {

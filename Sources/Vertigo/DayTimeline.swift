@@ -18,8 +18,8 @@ struct DayTimeline: View {
                             HStack(spacing: 12) {
                                 ForEach(store.categories) { category in
                                     HStack(spacing: 5) {
-                                        Circle().fill(category.color).overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5)).frame(width: 6, height: 6)
-                                        Text("\(category.emoji) \(category.title)").font(.system(size: 11)).foregroundStyle(.secondary)
+                                        CategorySymbolView(category: category, size: 10)
+                                        Text(category.title).font(.system(size: 11)).foregroundStyle(.secondary)
                                     }.fixedSize().help(category.title)
                                 }
                             }.frame(minWidth: proxy.size.width, alignment: .trailing)

@@ -11,7 +11,7 @@ struct CategoriesView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("분류 관리").font(.system(size: 24, weight: .semibold))
-                    Text("이름과 이모지, 색으로 할 일을 구분하세요.")
+                    Text("기호와 색으로 할 일을 구분하세요.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -21,7 +21,7 @@ struct CategoriesView: View {
             List {
                 ForEach(store.categories) { category in
                     HStack(spacing: 14) {
-                        Text(category.emoji).font(.system(size: 22))
+                        CategorySymbolView(category: category, size: 20)
                             .frame(width: 40, height: 40)
                             .background(category.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 5) {
@@ -31,8 +31,6 @@ struct CategoriesView: View {
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Circle().fill(category.color).overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5))
-                            .frame(width: 10, height: 10).accessibilityHidden(true)
                         ActionButton(title: "수정") { editor = category }
                             .accessibilityLabel("분류 수정: \(category.title)")
                         IconActionButton(title: "분류 삭제: \(category.title)", systemImage: "trash") { deleting = category }
@@ -86,13 +84,12 @@ private struct CategoryEditor: View {
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("분류 이름")
             EditorFieldGroup {
-                EditorFieldRow(title: "이모지") {
-                    TextField("🏷️", text: $draft.emoji)
-                        .font(.system(size: 20)).multilineTextAlignment(.center)
-                        .textFieldStyle(.roundedBorder).frame(width: 48)
-                        .accessibilityLabel("분류 이모지")
-                    ActionButton(title: "선택", systemImage: "face.smiling") { NSApp.orderFrontCharacterPalette(nil) }
-                        .help("Mac 이모지 선택기 열기")
+                EditorFieldRow(title: "기호") {
+                    ChoicePicker(title: "분류 기호", selection: $draft.symbol) {
+                        ForEach(CategorySymbol.allCases) { symbol in
+                            ChoiceLabel(title: symbol.title, systemImage: symbol.rawValue).tag(symbol)
+                        }
+                    }.labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
                 }
                 EditorFieldDivider()
                 EditorFieldRow(title: "색상") {
@@ -120,7 +117,7 @@ private struct CategoryEditor: View {
                 .padding(.horizontal, ControlLayout.fieldInset).padding(.bottom, 10)
             }
             HStack(spacing: 12) {
-                Text(draft.emoji.isEmpty ? "🏷️" : draft.emoji).font(.system(size: 24)).frame(width: 36, height: 36)
+                CategorySymbolView(category: draft, size: 24).frame(width: 36, height: 36)
                 Text(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "분류 미리보기" : draft.title)
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer()

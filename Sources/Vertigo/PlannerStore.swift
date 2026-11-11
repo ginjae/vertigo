@@ -58,13 +58,11 @@ final class PlannerStore: ObservableObject {
     func upsertCategory(_ category: TaskCategory) -> Bool {
         var trimmed = category
         trimmed.title = category.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        trimmed.emoji = category.emoji.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             guard !trimmed.title.isEmpty else { throw CategoryError.invalidTitle }
             guard !categories.contains(where: {
                 $0.id != trimmed.id && $0.title.localizedCaseInsensitiveCompare(trimmed.title) == .orderedSame
             }) else { throw CategoryError.duplicateTitle }
-            guard TaskCategory.isSingleEmoji(trimmed.emoji) else { throw CategoryError.invalidEmoji }
             guard let color = TaskCategory.normalizedColor(trimmed.colorHex) else { throw CategoryError.invalidColor }
             trimmed.colorHex = color
         } catch { message = error.localizedDescription; return false }

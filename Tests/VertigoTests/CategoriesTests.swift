@@ -33,7 +33,7 @@ struct CategoriesTests {
     @Test func categoryCustomizationPersistsWithoutRewritingTaskIdentityOrSchedule() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
-            var category = TaskCategory(title: " 운동 ", emoji: "🏋️‍♀️", colorHex: "d38231")
+            var category = TaskCategory(title: " 운동 ", symbol: .exercise, colorHex: "d38231")
             #expect(store.upsertCategory(category))
             category.title = "운동"
             category.colorHex = "#D38231"
@@ -44,7 +44,7 @@ struct CategoriesTests {
             let plans = store.data.days
             let fixed = store.fixedTasks
             category.title = "건강"
-            category.emoji = "🌿"
+            category.symbol = .heart
             category.colorHex = "#139BA5"
             #expect(store.upsertCategory(category))
             #expect(store.data.days == plans)
@@ -59,7 +59,7 @@ struct CategoriesTests {
     @Test func deletingAUsedCategoryReassignsEveryRecordWithoutChangingItsOtherFields() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
-            let category = TaskCategory(title: "운동", emoji: "🏃", colorHex: "#139BA5")
+            let category = TaskCategory(title: "운동", symbol: .exercise, colorHex: "#139BA5")
             #expect(store.upsertCategory(category))
             let fixed = FixedTask(title: "매일 운동", kind: category.id, startMinute: 540)
             #expect(store.upsertFixedTask(fixed))
@@ -123,8 +123,7 @@ struct CategoriesTests {
             let store = PlannerStore(repository: repository, defaultMeals: [])
             let before = store.data
             let invalid = [TaskCategory(title: "  "), TaskCategory(title: " 집중 "),
-                           TaskCategory(title: "운동", emoji: "ab"), TaskCategory(title: "운동", emoji: "🎯🎯"),
-                           TaskCategory(title: "운동", emoji: "1"), TaskCategory(title: "운동", colorHex: "#GG1234"),
+                           TaskCategory(title: "운동", colorHex: "#GG1234"),
                            TaskCategory(title: "운동", colorHex: "##123456")]
             for category in invalid {
                 #expect(!store.upsertCategory(category))
@@ -171,9 +170,31 @@ struct CategoriesTests {
         }
     }
 
-    @Test func composedEmojiAndRGBColorsAreAccepted() {
-        for emoji in ["🎯", "🏋️‍♀️", "👨‍👩‍👧‍👦", "🇰🇷", "❤️", "1️⃣"] { #expect(TaskCategory.isSingleEmoji(emoji)) }
-        for value in ["", "a", "1", "🎯 🌿", "🎯🌿"] { #expect(!TaskCategory.isSingleEmoji(value)) }
+    @Test func legacyEmojiCategoriesAdoptSymbolsWithoutChangingNamesColorsOrReferences() throws {
+        let symbols: [CategorySymbol] = [.target, .briefcase, .leaf, .tag]
+        for (index, id) in ["focus", "work", "life", "custom-existing-id"].enumerated() {
+            let legacy: [String: String] = ["id": id, "title": "내 분류", "emoji": "🎯", "colorHex": "#139BA5"]
+            let category = try JSONDecoder().decode(TaskCategory.self, from: JSONSerialization.data(withJSONObject: legacy))
+            #expect(category.id.rawValue == id)
+            #expect(category.title == "내 분류")
+            #expect(category.colorHex == "#139BA5")
+            #expect(category.symbol == symbols[index])
+            let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(category)) as? [String: String])
+            #expect(encoded["symbol"] == symbols[index].rawValue)
+            #expect(encoded["emoji"] == nil)
+        }
+    }
+
+    @Test func unknownSavedSymbolsFallBackWithoutLosingTheCategory() throws {
+        let saved = Data(##"{"id":"custom-existing-id","title":"기존 분류","symbol":"unavailable-symbol","colorHex":"#3D66D1"}"##.utf8)
+        let category = try JSONDecoder().decode(TaskCategory.self, from: saved)
+        #expect(category.id.rawValue == "custom-existing-id")
+        #expect(category.title == "기존 분류")
+        #expect(category.symbol == .tag)
+        #expect(category.colorHex == "#3D66D1")
+    }
+
+    @Test func rgbColorsAreNormalizedAndValidated() {
         #expect(TaskCategory.normalizedColor(" 8c5cad ") == "#8C5CAD")
         #expect(TaskCategory.normalizedColor("#139BA5") == "#139BA5")
         #expect(TaskCategory.normalizedColor("#12345") == nil)

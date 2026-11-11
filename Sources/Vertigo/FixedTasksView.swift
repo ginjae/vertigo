@@ -32,7 +32,7 @@ struct FixedTasksView: View {
                     ForEach(store.fixedTasks) { task in
                         let category = store.category(for: task.kind)
                         HStack(spacing: 16) {
-                            Text(category.emoji).font(.system(size: 20))
+                            CategorySymbolView(category: category, size: 18)
                                 .frame(width: 38, height: 38)
                                 .background(category.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
                             VStack(alignment: .leading, spacing: 6) {
