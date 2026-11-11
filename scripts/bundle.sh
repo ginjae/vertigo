@@ -23,4 +23,7 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 codesign --force --sign - "$APP"
+# Let Finder and Launch Services detect changes inside an existing app bundle.
+touch "$APP"
+codesign --verify --strict "$APP"
 echo "Built $APP"
