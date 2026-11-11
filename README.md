@@ -51,3 +51,5 @@ swift test
 선택 컨트롤에는 알약 모양의 hover 배경을, 완료 체크에는 분류 색의 원형 강조를 사용합니다. hover는 애니메이션 없이 즉시 반영하고 컨트롤 크기를 바꾸지 않습니다. 새 할 일 입력칸의 분류·소요 시간 선택 사이는 `ControlLayout.choiceSpacing`으로 관리합니다.
 
 일반·고정 할 일 편집창은 `EditorFieldGroup`·`EditorFieldRow`로 내용 높이에 맞춰 구성합니다. 유효성 검사 안내는 `EditorValidationNotice`의 아이콘과 설명 박스로 표시합니다.
+
+새 할 일 입력칸의 추가 버튼은 안쪽 여백을 좁게 두고 내용 폭으로 고정해, 선택값 길이에 따라 늘어나거나 줄어들지 않도록 합니다.

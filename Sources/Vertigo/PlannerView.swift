@@ -177,7 +177,8 @@ struct PlannerView: View {
                             .labelsHidden().fixedSize()
                     }
                     Spacer(minLength: 0)
-                    ActionButton(title: "추가", action: addTask)
+                    ActionButton(title: "추가", labelInset: 0, action: addTask)
+                        .fixedSize(horizontal: true, vertical: false)
                         .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.controlSize(.regular)
             }

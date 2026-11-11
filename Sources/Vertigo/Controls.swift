@@ -90,6 +90,7 @@ extension View {
 struct ControlLabel: View {
     let title: String
     var systemImage: String?
+    var horizontalInset: CGFloat = ControlLayout.labelInset
 
     var body: some View {
         HStack(spacing: ControlLayout.spacing) {
@@ -101,7 +102,7 @@ struct ControlLabel: View {
             Text(title)
         }
         .fixedSize()
-        .padding(.horizontal, ControlLayout.labelInset)
+        .padding(.horizontal, horizontalInset)
     }
 }
 
@@ -109,11 +110,12 @@ struct ActionButton: View {
     let title: String
     var systemImage: String?
     var role: ButtonRole?
+    var labelInset: CGFloat = ControlLayout.labelInset
     let action: () -> Void
 
     var body: some View {
         Button(role: role, action: action) {
-            ControlLabel(title: title, systemImage: systemImage)
+            ControlLabel(title: title, systemImage: systemImage, horizontalInset: labelInset)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
