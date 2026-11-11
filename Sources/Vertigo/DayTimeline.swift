@@ -74,19 +74,6 @@ struct DayTimeline: View {
                         scrollToStart(proxy, now: context.date)
                     }
                 }
-                Divider()
-                HStack {
-                    if let placement = drag.placement {
-                        Text(placement.isValid ? "\(placement.task.timeLabel) · 놓아서 배치" : "다른 일정과 시간이 겹칩니다")
-                            .foregroundStyle(placement.isValid ? Color.accentColor : .red)
-                    } else {
-                        Text("드래그하여 이동 · 더블클릭하여 수정")
-                    }
-                    Spacer()
-                    Text("00:00–24:00").monospacedDigit()
-                }.font(.system(size: 10)).foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 24).padding(.vertical, 15)
             }
             .background(Color(nsColor: .textBackgroundColor))
             .onChange(of: context.date, initial: true) { store.tick(context.date) }
@@ -140,6 +127,24 @@ struct DayTimeline: View {
     private func scrollToStart(_ proxy: ScrollViewProxy, now: Date) {
         let hour = Calendar.current.isDateInToday(store.selectedDate) ? min(20, max(6, DayPlan.minute(now) / 60 - 1)) : 8
         proxy.scrollTo(hour, anchor: .top)
+    }
+}
+
+struct TimelineStatus: View {
+    @ObservedObject var drag: TaskDragState
+
+    var body: some View {
+        HStack {
+            if let placement = drag.placement {
+                Text(placement.isValid ? "\(placement.task.timeLabel) · 놓아서 배치" : "다른 일정과 시간이 겹칩니다")
+                    .foregroundStyle(placement.isValid ? Color.accentColor : .red)
+            } else {
+                Text("드래그하여 이동 · 더블클릭하여 수정")
+            }
+            Spacer()
+            Text("00:00–24:00").monospacedDigit()
+        }
+        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 

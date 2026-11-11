@@ -19,6 +19,19 @@ struct PlannerView: View {
                 Divider()
                 DayTimeline(store: store, drag: drag, edit: { editor = $0 })
             }
+            Divider()
+            HStack(spacing: 0) {
+                Label("할 일을 오른쪽 시간에 끌어 놓으세요", systemImage: "hand.draw")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+                    .frame(width: 330, height: 44, alignment: .leading)
+                    .background(.background.opacity(0.4))
+                Divider()
+                TimelineStatus(drag: drag)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .textBackgroundColor))
+            }.frame(height: 44)
         }
         .coordinateSpace(name: "planner")
         .onPreferenceChange(TaskDragFramesKey.self) { drag.updateFrames($0, store: store) }
@@ -190,10 +203,6 @@ struct PlannerView: View {
                 }
                 .taskDragRegion(.listViewport)
             }
-            Divider()
-            Label("할 일을 오른쪽 시간에 끌어 놓으세요", systemImage: "hand.draw")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .padding(.horizontal, 20).padding(.vertical, 15)
         }
         .background(.background.opacity(0.4))
     }
