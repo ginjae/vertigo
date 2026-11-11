@@ -20,7 +20,9 @@
 
 ## 설치 및 빌드
 
-macOS 14 이상에서 실행됩니다. `Vertigo.app`을 **응용 프로그램** 폴더로 옮겨 사용하세요.
+macOS 14 이상에서 실행됩니다. Apple Silicon·Intel Mac 공용입니다. [최신 릴리스](https://github.com/ginjae/vertigo/releases/latest)에서 앱 ZIP을 내려받아 압축을 풀고, `Vertigo.app`을 **응용 프로그램** 폴더로 옮겨 사용하세요.
+
+현재 배포본은 Developer ID 서명과 Apple 공증이 없는 자체 서명 앱입니다. 최초 실행이 차단되면 [Apple의 앱 실행 안내](https://support.apple.com/ko-kr/102445)를 참고하세요.
 
 직접 빌드하려면 Swift 6 이상과 macOS 26 이상 SDK가 필요합니다(Xcode 26 이상).
 
