@@ -8,6 +8,7 @@ struct PlannerView: View {
     @FocusState private var newTaskFocused: Bool
     @State private var editor: DayTask?
     @State private var showingCalendar = false
+    @State private var showingFixedTasks = false
     @StateObject private var drag = TaskDragState()
 
     var body: some View {
@@ -39,6 +40,17 @@ struct PlannerView: View {
         .onExitCommand { drag.reset() }
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
+            ToolbarItem {
+                Button("고정 할 일 관리", systemImage: "pin") {
+                    newTaskFocused = false
+                    showingCalendar = false
+                    drag.reset()
+                    showingFixedTasks = true
+                }
+                .labelStyle(.titleAndIcon)
+                .help("매일 반복할 할 일 관리")
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 Button("이전 날", systemImage: "chevron.left") { store.stepDay(-1) }
                     .labelStyle(.iconOnly).help("이전 날")
@@ -96,8 +108,10 @@ struct PlannerView: View {
             if let window = notification.object as? NSWindow, window === NSApp.mainWindow { focusNewTask() }
         }
         .sheet(item: $editor, onDismiss: focusNewTask) { task in TaskEditor(store: store, original: task) }
+        .sheet(isPresented: $showingFixedTasks, onDismiss: focusNewTask) { FixedTasksView(store: store) }
         .alert("계획을 확인해 주세요", isPresented: Binding(
-            get: { store.message != nil }, set: { if !$0 { store.message = nil } }
+            get: { !showingFixedTasks && store.message != nil },
+            set: { if !$0 { store.message = nil } }
         )) {
             Button("확인", role: .cancel) { store.message = nil }
         } message: { Text(store.message ?? "") }
@@ -253,7 +267,7 @@ struct PlannerView: View {
     private func focusNewTask() {
         // Wait for native sheets and menus to finish returning their first responder.
         Task { @MainActor in
-            guard editor == nil, !showingCalendar, store.message == nil, drag.session == nil else { return }
+            guard editor == nil, !showingCalendar, !showingFixedTasks, store.message == nil, drag.session == nil else { return }
             newTaskFocused = true
         }
     }

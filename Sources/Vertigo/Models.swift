@@ -19,6 +19,7 @@ struct DayTask: Codable, Identifiable, Equatable {
     var kind: TaskKind = .focus
     var isComplete = false
     var startMinute: Int?
+    var fixedTaskID: UUID?
 
     var endMinute: Int? { startMinute.map { $0 + duration } }
     var timeLabel: String {
@@ -27,12 +28,35 @@ struct DayTask: Codable, Identifiable, Equatable {
     }
 }
 
+struct FixedTask: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var duration = 30
+    var kind = TaskKind.life
+    var startMinute: Int? = 9 * 60
+    var isEnabled = true
+
+    var template: DayTask {
+        DayTask(id: id, title: title, duration: duration, kind: kind, startMinute: startMinute)
+    }
+
+    func instance(id: UUID = UUID()) -> DayTask {
+        DayTask(id: id, title: title, duration: duration, kind: kind, startMinute: startMinute, fixedTaskID: self.id)
+    }
+
+    func matches(_ task: DayTask) -> Bool {
+        title == task.title && duration == task.duration && kind == task.kind && startMinute == task.startMinute
+    }
+}
+
 struct PlannerData: Codable, Equatable {
     var version = 1
     var days: [String: [DayTask]] = [:]
     var mealDefaultDays: Set<String> = []
+    var fixedTasks: [FixedTask]?
+    var fixedTaskDays: [String: Set<UUID>] = [:]
 
-    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays }
+    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays, fixedTasks, fixedTaskDays }
 }
 
 extension PlannerData {
@@ -41,6 +65,8 @@ extension PlannerData {
         version = try values.decode(Int.self, forKey: .version)
         days = try values.decode([String: [DayTask]].self, forKey: .days)
         mealDefaultDays = try values.decodeIfPresent(Set<String>.self, forKey: .mealDefaultDays) ?? []
+        fixedTasks = try values.decodeIfPresent([FixedTask].self, forKey: .fixedTasks)
+        fixedTaskDays = try values.decodeIfPresent([String: Set<UUID>].self, forKey: .fixedTaskDays) ?? [:]
     }
 }
 

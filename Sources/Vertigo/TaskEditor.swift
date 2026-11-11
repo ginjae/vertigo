@@ -23,32 +23,7 @@ struct TaskEditor: View {
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("할 일 이름")
             Form {
-                Picker("분류", selection: $task.kind) {
-                    ForEach(TaskKind.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("소요 시간", selection: $task.duration) {
-                    ForEach(Array(stride(from: 15, through: 720, by: 15)), id: \.self) {
-                        Text(durationLabel($0)).tag($0)
-                    }
-                }
-                Toggle("시간 배치", isOn: Binding(
-                    get: { task.startMinute != nil }, set: { task.startMinute = $0 ? 9 * 60 : nil }
-                ))
-                if let start = task.startMinute {
-                    HStack {
-                        Text("시작 시간")
-                        Spacer()
-                        Picker("시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
-                            ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
-                        }.labelsHidden().frame(width: 75)
-                        Text(":")
-                        Picker("분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
-                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
-                        }.labelsHidden().frame(width: 75)
-                    }
-                    LabeledContent("종료 시간", value: clockLabel(start + task.duration))
-                        .foregroundStyle(.secondary)
-                }
+                TaskScheduleFields(task: $task)
             }.formStyle(.grouped)
             if let errorText { Text(errorText).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
@@ -71,5 +46,40 @@ struct TaskEditor: View {
         catch { errorText = error.localizedDescription; return }
         if store.upsert(task) { dismiss() }
         else { errorText = store.message; store.message = nil }
+    }
+}
+
+struct TaskScheduleFields: View {
+    @Binding var task: DayTask
+
+    var body: some View {
+        Group {
+            Picker("분류", selection: $task.kind) {
+                ForEach(TaskKind.allCases) { Text($0.title).tag($0) }
+            }
+            Picker("소요 시간", selection: $task.duration) {
+                ForEach(Array(stride(from: 15, through: 720, by: 15)), id: \.self) {
+                    Text(durationLabel($0)).tag($0)
+                }
+            }
+            Toggle("시간 배치", isOn: Binding(
+                get: { task.startMinute != nil }, set: { task.startMinute = $0 ? 9 * 60 : nil }
+            ))
+            if let start = task.startMinute {
+                HStack {
+                    Text("시작 시간")
+                    Spacer()
+                    Picker("시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
+                        ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
+                    }.labelsHidden().frame(width: 75)
+                    Text(":")
+                    Picker("분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
+                        ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                    }.labelsHidden().frame(width: 75)
+                }
+                LabeledContent("종료 시간", value: clockLabel(start + task.duration))
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

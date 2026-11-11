@@ -31,7 +31,7 @@ struct DailyMealsTests {
             #expect(store.tasks == first)
             let saved = try repository.load()
             #expect(saved == store.data)
-            #expect(saved.mealDefaultDays.contains(today))
+            #expect(saved.fixedTaskDays[today]?.count == 2)
             let reopened = PlannerStore(repository: repository)
             #expect(reopened.tasks == first)
             reopened.stepDay(2)
@@ -53,10 +53,13 @@ struct DailyMealsTests {
             expectMeals(try #require(store.data.days["2026-11-09"]))
             let previous = try #require(store.data.days["2026-11-10"])
             #expect(previous.count == 2)
-            #expect(previous.first == existingDinner)
+            #expect(previous.first?.id == existingDinner.id)
+            #expect(previous.first?.title == existingDinner.title)
+            #expect(previous.first?.startMinute == existingDinner.startMinute)
+            #expect(previous.first?.fixedTaskID != nil)
             #expect(previous.last?.title == "점심시간")
             #expect(previous.last?.startMinute == 690)
-            #expect(store.data.mealDefaultDays.isSuperset(of: ["2026-11-09", "2026-11-10"]))
+            #expect(store.data.fixedTaskDays["2026-11-09"]?.count == 2)
         }
     }
 
@@ -68,6 +71,7 @@ struct DailyMealsTests {
             dinner.title = "늦은 저녁"
             dinner.startMinute = 1110
             #expect(store.upsert(dinner))
+            dinner.fixedTaskID = nil
             store.stepDay(1)
             expectMeals(store.tasks)
             store.stepDay(-1)
@@ -84,9 +88,10 @@ struct DailyMealsTests {
             let dinner = DayTask(title: "저녁", duration: 60, kind: .life, startMinute: 1050)
             try repository.save(PlannerData(days: [day: [meeting, dinner]]))
             let store = PlannerStore(repository: repository)
-            #expect(store.tasks == [meeting, dinner])
+            #expect(store.tasks.map(\.id) == [meeting.id, dinner.id])
+            #expect(store.tasks.first == meeting)
+            #expect(store.tasks.last?.title == dinner.title)
             #expect(store.message == nil)
-            #expect(store.data.mealDefaultDays.contains(day))
             for task in store.tasks { try DayPlan.validate(task, among: store.tasks) }
         }
     }
