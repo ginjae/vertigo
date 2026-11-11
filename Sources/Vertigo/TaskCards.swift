@@ -21,7 +21,7 @@ struct TaskRowCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            TaskCompletionButton(task: task, size: 18, color: category.textColor(in: colorScheme), weight: .light, action: toggle)
+            TaskCompletionButton(task: task, color: category.textColor(in: colorScheme), action: toggle)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CategorySymbolView(category: category, size: 11)

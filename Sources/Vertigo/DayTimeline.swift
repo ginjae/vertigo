@@ -200,7 +200,7 @@ private struct TimelineBlock: View {
     var body: some View {
         HStack(spacing: TimelineLayout.completionSpacing) {
             draggableCard.frame(maxWidth: .infinity)
-            TaskCompletionButton(task: task, size: 14, color: category.textColor(in: colorScheme),
+            TaskCompletionButton(task: task, color: category.textColor(in: colorScheme),
                                  idleColor: category.textColor(in: colorScheme), idleOpacity: 0.5,
                                  hitSize: min(TimelineLayout.completionWidth, height), action: toggle)
                 .frame(width: TimelineLayout.completionWidth)

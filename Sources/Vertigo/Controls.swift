@@ -156,9 +156,9 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
 
 struct TaskCompletionButton: View {
     let task: DayTask
-    let size: CGFloat
+    var size: CGFloat = 18
     let color: Color
-    var weight: Font.Weight = .regular
+    var weight: Font.Weight = .light
     var idleColor: Color = .secondary
     var idleOpacity: Double = 1
     var hitSize: CGFloat?
@@ -167,6 +167,7 @@ struct TaskCompletionButton: View {
     @State private var hovering = false
 
     private var highlighted: Bool { isEnabled && hovering }
+    private var targetSize: CGFloat { max(size, hitSize ?? size) }
 
     var body: some View {
         Button(action: action) {
@@ -177,7 +178,7 @@ struct TaskCompletionButton: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(color.opacity(highlighted ? 0.18 : 0)))
                 .overlay(Circle().strokeBorder(color.opacity(highlighted ? 0.65 : 0), lineWidth: 1))
-                .frame(width: hitSize ?? size, height: hitSize ?? size)
+                .frame(width: targetSize, height: targetSize)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
