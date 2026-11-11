@@ -4,19 +4,24 @@ import Foundation
 @MainActor
 final class PlannerStore: ObservableObject {
     @Published private(set) var data = PlannerData()
-    @Published var selectedDate = Calendar.current.startOfDay(for: .now)
+    @Published var selectedDate = Calendar.current.startOfDay(for: .now) {
+        didSet { ensureDefaultMeals(for: [DayPlan.dayKey(selectedDate)]) }
+    }
     @Published var message: String?
     private let repository: PlanRepository
+    private let defaultMeals: [DayTask]
     private var storageAvailable = true
     private var lastToday = Calendar.current.startOfDay(for: .now)
 
-    init(repository: PlanRepository = .standard) {
+    init(repository: PlanRepository = .standard, defaultMeals: [DayTask] = DayPlan.defaultMeals) {
         self.repository = repository
+        self.defaultMeals = defaultMeals
         do { data = try repository.load() }
         catch {
             storageAvailable = false
             message = "계획을 불러오지 못했습니다. 원본 파일을 보호하기 위해 저장을 중단했습니다.\n\(error.localizedDescription)"
         }
+        ensureDefaultMeals(for: Set(data.days.keys).union([DayPlan.dayKey(selectedDate)]))
     }
 
     var tasks: [DayTask] { data.days[DayPlan.dayKey(selectedDate)] ?? [] }
@@ -77,6 +82,37 @@ final class PlannerStore: ObservableObject {
         } catch {
             message = "변경 사항을 저장하지 못했습니다.\n\(error.localizedDescription)"
             return false
+        }
+    }
+
+    private func ensureDefaultMeals(for dayKeys: Set<String>) {
+        guard storageAvailable, !defaultMeals.isEmpty else { return }
+        var next = data
+        for key in dayKeys where !next.mealDefaultDays.contains(key) {
+            var tasks = next.days[key] ?? []
+            for template in defaultMeals {
+                let title = template.title.filter { !$0.isWhitespace }
+                let shortTitle = title.replacingOccurrences(of: "시간", with: "")
+                guard !tasks.contains(where: {
+                    let existingTitle = $0.title.filter { !$0.isWhitespace }
+                    return existingTitle == title || existingTitle == shortTitle
+                }) else { continue }
+                var meal = template
+                meal.id = UUID()
+                // Preserve existing plans when introducing defaults to a saved day.
+                do { try DayPlan.validate(meal, among: tasks) }
+                catch { continue }
+                tasks.append(meal)
+            }
+            next.days[key] = tasks
+            next.mealDefaultDays.insert(key)
+        }
+        guard next != data else { return }
+        do {
+            try repository.save(next)
+            data = next
+        } catch {
+            message = "기본 식사 시간을 저장하지 못했습니다.\n\(error.localizedDescription)"
         }
     }
 

@@ -97,7 +97,7 @@ struct PlanTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
-        let store = PlannerStore(repository: repository)
+        let store = PlannerStore(repository: repository, defaultMeals: [])
         let task = DayTask(title: "첫 일", duration: 60, startMinute: 540)
         #expect(store.upsert(task))
         let other = DayTask(title: "다른 일", duration: 30)
@@ -122,7 +122,7 @@ struct PlanTests {
         let url = folder.appendingPathComponent("plans.json")
         let broken = Data("broken".utf8)
         try broken.write(to: url)
-        let store = PlannerStore(repository: PlanRepository(url: url))
+        let store = PlannerStore(repository: PlanRepository(url: url), defaultMeals: [])
         #expect(store.message != nil)
         #expect(!store.upsert(DayTask(title: "새 일")))
         #expect(try Data(contentsOf: url) == broken)
@@ -132,7 +132,7 @@ struct PlanTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
-        let store = PlannerStore(repository: repository)
+        let store = PlannerStore(repository: repository, defaultMeals: [])
         let returning = DayTask(title: "되돌릴 일", duration: 45, kind: .work, startMinute: 540)
         let first = DayTask(title: "미배치 1")
         let remaining = DayTask(title: "유지할 일정", duration: 60, startMinute: 660)

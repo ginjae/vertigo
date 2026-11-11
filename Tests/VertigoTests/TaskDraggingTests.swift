@@ -17,7 +17,7 @@ struct TaskDraggingTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
-        let store = PlannerStore(repository: repository)
+        let store = PlannerStore(repository: repository, defaultMeals: [])
         let drag = TaskDragState()
         drag.updateFrames(targets, store: store)
         try run(store, drag, repository)

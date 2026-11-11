@@ -30,6 +30,18 @@ struct DayTask: Codable, Identifiable, Equatable {
 struct PlannerData: Codable, Equatable {
     var version = 1
     var days: [String: [DayTask]] = [:]
+    var mealDefaultDays: Set<String> = []
+
+    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays }
+}
+
+extension PlannerData {
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(Int.self, forKey: .version)
+        days = try values.decode([String: [DayTask]].self, forKey: .days)
+        mealDefaultDays = try values.decodeIfPresent(Set<String>.self, forKey: .mealDefaultDays) ?? []
+    }
 }
 
 struct TaskPlacement: Equatable {
@@ -53,6 +65,11 @@ enum PlanError: LocalizedError, Equatable {
 }
 
 enum DayPlan {
+    static var defaultMeals: [DayTask] {
+        [DayTask(title: "점심시간", duration: 60, kind: .life, startMinute: 11 * 60 + 30),
+         DayTask(title: "저녁시간", duration: 60, kind: .life, startMinute: 17 * 60 + 30)]
+    }
+
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
