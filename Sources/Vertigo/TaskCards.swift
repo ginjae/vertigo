@@ -13,19 +13,24 @@ enum TaskCardAppearance: Equatable {
 // The source and the dragged copy share these views, including their controls and styling.
 struct TaskRowCard: View {
     let task: DayTask
+    let category: TaskCategory
     let hovering: Bool
     var toggle: () -> Void = {}
     var edit: () -> Void = {}
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            TaskCompletionButton(task: task, size: 18, color: task.kind.color, weight: .light, action: toggle)
+            TaskCompletionButton(task: task, size: 18, color: category.textColor(in: colorScheme), weight: .light, action: toggle)
             VStack(alignment: .leading, spacing: 6) {
-                Text(task.title).font(.system(size: 13, weight: .medium))
-                    .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
-                    .multilineTextAlignment(.leading)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(category.emoji).font(.system(size: 12)).accessibilityHidden(true)
+                    Text(task.title).font(.system(size: 13, weight: .medium))
+                        .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
+                        .multilineTextAlignment(.leading)
+                }
                 HStack(spacing: 5) {
-                    Circle().fill(task.kind.color).frame(width: 5, height: 5)
+                    Circle().fill(category.color).overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5)).frame(width: 5, height: 5)
                     Text(task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
                         .monospacedDigit()
                 }.font(.system(size: 10)).foregroundStyle(.secondary)
@@ -47,12 +52,15 @@ struct TaskRowCard: View {
 
 struct TimelineTaskCard: View {
     let task: DayTask
+    let category: TaskCategory
     let hovering: Bool
     let pointsPerMinute: CGFloat
     var toggle: () -> Void = {}
     var tint: Color?
     var showsCompactTime = false
-    private var color: Color { tint ?? task.kind.color }
+    @Environment(\.colorScheme) private var colorScheme
+    private var color: Color { tint ?? category.color }
+    private var labelColor: Color { tint ?? category.textColor(in: colorScheme) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 9) {
@@ -60,6 +68,7 @@ struct TimelineTaskCard: View {
                 .padding(.vertical, 4)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
+                    Text(category.emoji).font(.system(size: 12)).accessibilityHidden(true)
                     Text(task.title).font(.system(size: 12, weight: .medium))
                         .strikethrough(task.isComplete).lineLimit(1)
                     if showsCompactTime && task.duration < 30 {
@@ -74,13 +83,13 @@ struct TimelineTaskCard: View {
                 }
             }
             Spacer(minLength: 0)
-            TaskCompletionButton(task: task, size: 14, color: color, idleColor: color, idleOpacity: 0.5, action: toggle)
+            TaskCompletionButton(task: task, size: 14, color: labelColor, idleColor: labelColor, idleOpacity: 0.5, action: toggle)
         }
         .padding(.horizontal, 9)
         .frame(height: CGFloat(task.duration) * pointsPerMinute - 3)
-        .foregroundStyle(color)
+        .foregroundStyle(labelColor)
         .background(color.opacity(task.isComplete ? 0.05 : hovering ? 0.16 : 0.11), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(hovering ? 0.35 : 0.15)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(labelColor.opacity(hovering ? 0.35 : 0.15)))
         .opacity(task.isComplete ? 0.65 : 1)
     }
 }

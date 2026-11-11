@@ -28,6 +28,7 @@ final class PlannerStore: ObservableObject {
                 }
                 migrateMeals(in: &next)
             }
+            repairCategoryReferences(in: &next)
             reconcileFixedTasks(in: &next, for: Set(next.days.keys).union([DayPlan.dayKey(selectedDate)]),
                                 includePast: migrating)
             if next != data { _ = persist(next) }
@@ -41,6 +42,76 @@ final class PlannerStore: ObservableObject {
         }
     }
 
+    var categories: [TaskCategory] { data.categories }
+    var defaultCategory: TaskCategory { categories.first ?? TaskCategory.defaults[0] }
+
+    func category(for kind: TaskKind) -> TaskCategory {
+        categories.first { $0.id == kind } ?? defaultCategory
+    }
+
+    func categoryUsage(_ kind: TaskKind) -> (tasks: Int, fixedTasks: Int) {
+        (data.days.values.reduce(0) { $0 + $1.filter { $0.kind == kind }.count },
+         (data.fixedTasks ?? []).filter { $0.kind == kind }.count)
+    }
+
+    @discardableResult
+    func upsertCategory(_ category: TaskCategory) -> Bool {
+        var trimmed = category
+        trimmed.title = category.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        trimmed.emoji = category.emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            guard !trimmed.title.isEmpty else { throw CategoryError.invalidTitle }
+            guard !categories.contains(where: {
+                $0.id != trimmed.id && $0.title.localizedCaseInsensitiveCompare(trimmed.title) == .orderedSame
+            }) else { throw CategoryError.duplicateTitle }
+            guard TaskCategory.isSingleEmoji(trimmed.emoji) else { throw CategoryError.invalidEmoji }
+            guard let color = TaskCategory.normalizedColor(trimmed.colorHex) else { throw CategoryError.invalidColor }
+            trimmed.colorHex = color
+        } catch { message = error.localizedDescription; return false }
+        var next = data
+        if let index = next.categories.firstIndex(where: { $0.id == trimmed.id }) { next.categories[index] = trimmed }
+        else { next.categories.append(trimmed) }
+        return next == data || persist(next)
+    }
+
+    @discardableResult
+    func removeCategory(_ kind: TaskKind, replacingWith replacement: TaskKind) -> Bool {
+        guard categories.count > 1 else { message = CategoryError.lastCategory.localizedDescription; return false }
+        guard kind != replacement, categories.contains(where: { $0.id == kind }),
+              categories.contains(where: { $0.id == replacement }) else {
+            message = CategoryError.missingCategory.localizedDescription
+            return false
+        }
+        var next = data
+        next.categories.removeAll { $0.id == kind }
+        for key in Array(next.days.keys) {
+            next.days[key] = next.days[key]?.map { task in
+                var updated = task
+                if updated.kind == kind { updated.kind = replacement }
+                return updated
+            }
+        }
+        next.fixedTasks = next.fixedTasks?.map { task in
+            var updated = task
+            if updated.kind == kind { updated.kind = replacement }
+            return updated
+        }
+        return persist(next)
+    }
+
+    private func repairCategoryReferences(in next: inout PlannerData) {
+        if next.categories.isEmpty { next.categories = TaskCategory.defaults }
+        let referenced = Set(next.days.values.flatMap { $0.map(\.kind) } + (next.fixedTasks ?? []).map(\.kind))
+        for kind in referenced.sorted(by: { $0.rawValue < $1.rawValue }) where !next.categories.contains(where: { $0.id == kind }) {
+            if let original = TaskCategory.defaults.first(where: { $0.id == kind }) { next.categories.append(original) }
+            else {
+                var suffix = 1
+                while next.categories.contains(where: { $0.title == "기타 \(suffix)" }) { suffix += 1 }
+                next.categories.append(TaskCategory(id: kind, title: "기타 \(suffix)", colorHex: "#6B7280"))
+            }
+        }
+    }
+
     var tasks: [DayTask] { data.days[DayPlan.dayKey(selectedDate)] ?? [] }
     var completed: Int { tasks.filter(\.isComplete).count }
     var scheduledMinutes: Int { tasks.filter { $0.startMinute != nil }.reduce(0) { $0 + $1.duration } }
@@ -49,6 +120,10 @@ final class PlannerStore: ObservableObject {
 
     @discardableResult
     func upsert(_ task: DayTask) -> Bool {
+        guard categories.contains(where: { $0.id == task.kind }) else {
+            message = CategoryError.missingCategory.localizedDescription
+            return false
+        }
         var trimmed = task
         trimmed.title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         do { try DayPlan.validate(trimmed, among: tasks) }
@@ -101,6 +176,10 @@ final class PlannerStore: ObservableObject {
 
     @discardableResult
     func upsertFixedTask(_ task: FixedTask) -> Bool {
+        guard categories.contains(where: { $0.id == task.kind }) else {
+            message = CategoryError.missingCategory.localizedDescription
+            return false
+        }
         var fixed = task
         fixed.title = fixed.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let others = fixedTasks.filter { !fixed.weekdays.isDisjoint(with: $0.weekdays) }.map(\.template)
@@ -233,11 +312,11 @@ final class PlannerStore: ObservableObject {
     func addExamples() {
         guard tasks.isEmpty else { return }
         _ = commit([
-            DayTask(title: "오늘의 가장 중요한 일", duration: 90, kind: .focus, startMinute: 9 * 60),
-            DayTask(title: "메일과 메시지 정리", duration: 30, kind: .work, startMinute: 11 * 60),
-            DayTask(title: "가볍게 산책하기", duration: 30, kind: .life, startMinute: 12 * 60 + 30),
-            DayTask(title: "새로운 아이디어 정리", duration: 45, kind: .focus),
-            DayTask(title: "하루 돌아보기", duration: 15, kind: .life),
+            DayTask(title: "오늘의 가장 중요한 일", duration: 90, kind: category(for: .focus).id, startMinute: 9 * 60),
+            DayTask(title: "메일과 메시지 정리", duration: 30, kind: category(for: .work).id, startMinute: 11 * 60),
+            DayTask(title: "가볍게 산책하기", duration: 30, kind: category(for: .life).id, startMinute: 12 * 60 + 30),
+            DayTask(title: "새로운 아이디어 정리", duration: 45, kind: category(for: .focus).id),
+            DayTask(title: "하루 돌아보기", duration: 15, kind: category(for: .life).id),
         ])
     }
 }

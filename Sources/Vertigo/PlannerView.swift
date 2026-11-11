@@ -9,6 +9,7 @@ struct PlannerView: View {
     @State private var editor: DayTask?
     @State private var showingCalendar = false
     @State private var showingFixedTasks = false
+    @State private var showingCategories = false
     @StateObject private var drag = TaskDragState()
 
     var body: some View {
@@ -36,10 +37,19 @@ struct PlannerView: View {
         }
         .coordinateSpace(name: "planner")
         .onPreferenceChange(TaskDragFramesKey.self) { drag.updateFrames($0, store: store) }
-        .overlay(alignment: .topLeading) { TaskDragPreview(drag: drag).allowsHitTesting(false) }
+        .overlay(alignment: .topLeading) { TaskDragPreview(store: store, drag: drag).allowsHitTesting(false) }
         .onExitCommand { drag.reset() }
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
+            ToolbarItem {
+                ActionButton(title: "분류 관리", systemImage: "tag") {
+                    newTaskFocused = false
+                    showingCalendar = false
+                    drag.reset()
+                    showingCategories = true
+                }
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 ActionButton(title: "고정 할 일 관리", systemImage: "pin") {
                     newTaskFocused = false
@@ -90,7 +100,8 @@ struct PlannerView: View {
             }
         }
         .defaultFocus($newTaskFocused, true)
-        .onAppear(perform: focusNewTask)
+        .onAppear { normalizeDraftKind(); focusNewTask() }
+        .onChange(of: store.categories.map(\.id)) { normalizeDraftKind() }
         .onChange(of: store.selectedDate) { showingCalendar = false; drag.reset(); focusNewTask() }
         .onChange(of: editor != nil) { if editor != nil { newTaskFocused = false } }
         .onChange(of: showingCalendar) {
@@ -111,8 +122,9 @@ struct PlannerView: View {
         }
         .sheet(item: $editor, onDismiss: focusNewTask) { task in TaskEditor(store: store, original: task) }
         .sheet(isPresented: $showingFixedTasks, onDismiss: focusNewTask) { FixedTasksView(store: store) }
+        .sheet(isPresented: $showingCategories, onDismiss: focusNewTask) { CategoriesView(store: store) }
         .alert("계획을 확인해 주세요", isPresented: Binding(
-            get: { !showingFixedTasks && store.message != nil },
+            get: { !showingFixedTasks && !showingCategories && store.message != nil },
             set: { if !$0 { store.message = nil } }
         )) {
             Button("확인", role: .cancel) { store.message = nil }
@@ -170,8 +182,8 @@ struct PlannerView: View {
                 }
                 HStack(spacing: 8) {
                     HStack(spacing: ControlLayout.choiceSpacing) {
-                        TaskKindPicker(selection: $draftKind)
-                            .labelsHidden().fixedSize()
+                        TaskKindPicker(selection: $draftKind, categories: store.categories)
+                            .labelsHidden().frame(width: 84)
                             .accessibilityLabel("새 할 일 분류")
                         TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
                             .labelsHidden().fixedSize()
@@ -232,7 +244,7 @@ struct PlannerView: View {
                 TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
             }
             if acceptsReturns && drag.hoveringUnscheduled, let task = returningTask {
-                UnscheduledDropCard(task: task, targeted: drag.returningToList)
+                UnscheduledDropCard(task: task, category: store.category(for: task.kind), targeted: drag.returningToList)
                     .taskDragRegion(.returnCard)
                     .allowsHitTesting(false)
             }
@@ -254,21 +266,25 @@ struct PlannerView: View {
     private func focusNewTask() {
         // Wait for native sheets and menus to finish returning their first responder.
         Task { @MainActor in
-            guard editor == nil, !showingCalendar, !showingFixedTasks, store.message == nil, drag.session == nil else { return }
+            guard editor == nil, !showingCalendar, !showingFixedTasks, !showingCategories, store.message == nil, drag.session == nil else { return }
             newTaskFocused = true
         }
+    }
+
+    private func normalizeDraftKind() {
+        if !store.categories.contains(where: { $0.id == draftKind }) { draftKind = store.defaultCategory.id }
     }
 }
 
 private struct TaskRow: View {
     let task: DayTask
-    let store: PlannerStore
+    @ObservedObject var store: PlannerStore
     @ObservedObject var drag: TaskDragState
     let edit: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        TaskRowCard(task: task, hovering: hovering, toggle: { store.toggle(task) }, edit: edit)
+        TaskRowCard(task: task, category: store.category(for: task.kind), hovering: hovering, toggle: { store.toggle(task) }, edit: edit)
             .onHover { hovering = $0 }
             .contextMenu {
                 Button("수정…", action: edit)

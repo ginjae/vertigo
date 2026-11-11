@@ -11,7 +11,9 @@ struct TaskEditor: View {
     init(store: PlannerStore, original: DayTask) {
         self.store = store
         self.original = original
-        _task = State(initialValue: original)
+        var initial = original
+        initial.kind = store.category(for: original.kind).id
+        _task = State(initialValue: initial)
     }
 
     private var existing: Bool { store.tasks.contains { $0.id == original.id } }
@@ -23,7 +25,7 @@ struct TaskEditor: View {
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("할 일 이름")
             EditorFieldGroup {
-                TaskScheduleFields(task: $task)
+                TaskScheduleFields(task: $task, store: store)
             }
             if let errorText { EditorValidationNotice(message: errorText) }
             HStack {
@@ -53,11 +55,12 @@ struct TaskEditor: View {
 
 struct TaskScheduleFields: View {
     @Binding var task: DayTask
+    @ObservedObject var store: PlannerStore
 
     var body: some View {
         Group {
             EditorFieldRow(title: "분류") {
-                TaskKindPicker(selection: $task.kind)
+                TaskKindPicker(selection: $task.kind, categories: store.categories)
                     .labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
             }
             EditorFieldDivider()

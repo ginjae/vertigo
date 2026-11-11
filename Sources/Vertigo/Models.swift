@@ -1,14 +1,19 @@
 import Foundation
 
-enum TaskKind: String, Codable, CaseIterable, Identifiable {
-    case focus, work, life
+struct TaskKind: RawRepresentable, Codable, Hashable, Identifiable, Sendable {
+    let rawValue: String
     var id: Self { self }
-    var title: String {
-        switch self {
-        case .focus: "집중"
-        case .work: "업무"
-        case .life: "일상"
-        }
+    static let focus = Self(rawValue: "focus")
+    static let work = Self(rawValue: "work")
+    static let life = Self(rawValue: "life")
+
+    init(rawValue: String) { self.rawValue = rawValue }
+    init(from decoder: any Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+    func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(rawValue)
     }
 }
 
@@ -107,8 +112,9 @@ struct PlannerData: Codable, Equatable {
     var mealDefaultDays: Set<String> = []
     var fixedTasks: [FixedTask]?
     var fixedTaskDays: [String: Set<UUID>] = [:]
+    var categories = TaskCategory.defaults
 
-    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays, fixedTasks, fixedTaskDays }
+    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays, fixedTasks, fixedTaskDays, categories }
 }
 
 extension PlannerData {
@@ -119,6 +125,7 @@ extension PlannerData {
         mealDefaultDays = try values.decodeIfPresent(Set<String>.self, forKey: .mealDefaultDays) ?? []
         fixedTasks = try values.decodeIfPresent([FixedTask].self, forKey: .fixedTasks)
         fixedTaskDays = try values.decodeIfPresent([String: Set<UUID>].self, forKey: .fixedTaskDays) ?? [:]
+        categories = try values.decodeIfPresent([TaskCategory].self, forKey: .categories) ?? TaskCategory.defaults
     }
 }
 

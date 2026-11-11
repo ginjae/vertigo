@@ -193,6 +193,7 @@ struct TaskDragSource: ViewModifier {
 }
 
 struct TaskDragPreview: View {
+    @ObservedObject var store: PlannerStore
     @ObservedObject var drag: TaskDragState
 
     var body: some View {
@@ -201,9 +202,9 @@ struct TaskDragPreview: View {
             Group {
                 switch session.appearance {
                 case .list(let hovering):
-                    TaskRowCard(task: session.task, hovering: hovering)
+                    TaskRowCard(task: session.task, category: store.category(for: session.task.kind), hovering: hovering)
                 case .timeline(let hovering, let pointsPerMinute):
-                    TimelineTaskCard(task: session.task, hovering: hovering, pointsPerMinute: pointsPerMinute)
+                    TimelineTaskCard(task: session.task, category: store.category(for: session.task.kind), hovering: hovering, pointsPerMinute: pointsPerMinute)
                 }
             }
             .frame(width: frame.width, height: frame.height)
@@ -217,8 +218,10 @@ struct TaskDragPreview: View {
 
 struct UnscheduledDropCard: View {
     let task: DayTask
+    let category: TaskCategory
     let targeted: Bool
-    private var color: Color { task.kind.color }
+    @Environment(\.colorScheme) private var colorScheme
+    private var color: Color { category.textColor(in: colorScheme) }
 
     var body: some View {
         HStack(spacing: 10) {

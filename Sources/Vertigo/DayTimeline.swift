@@ -12,12 +12,18 @@ struct DayTimeline: View {
                 HStack {
                     Text("타임라인").font(.headline)
                     Spacer()
-                    ForEach(TaskKind.allCases) { kind in
-                        HStack(spacing: 5) {
-                            Circle().fill(kind.color).frame(width: 6, height: 6)
-                            Text(kind.title).font(.system(size: 11)).foregroundStyle(.secondary)
+                    GeometryReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(store.categories) { category in
+                                    HStack(spacing: 5) {
+                                        Circle().fill(category.color).overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5)).frame(width: 6, height: 6)
+                                        Text("\(category.emoji) \(category.title)").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }.fixedSize().help(category.title)
+                                }
+                            }.frame(minWidth: proxy.size.width, alignment: .trailing)
                         }
-                    }
+                    }.frame(height: 18)
                 }.padding(.horizontal, 24).padding(.vertical, 20)
 
                 ScrollViewReader { proxy in
@@ -51,7 +57,7 @@ struct DayTimeline: View {
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
                                 }
                                 if let placement = drag.placement {
-                                    PlacementPreview(placement: placement, pointsPerMinute: hourHeight / 60)
+                                    PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: hourHeight / 60)
                                         .frame(width: max(1, geometry.size.width - 90),
                                                height: CGFloat(placement.task.duration) / 60 * hourHeight - 3)
                                         .offset(x: 66, y: CGFloat(placement.task.startMinute!) / 60 * hourHeight)
@@ -150,11 +156,13 @@ struct TimelineStatus: View {
 
 private struct PlacementPreview: View {
     let placement: TaskPlacement
+    let category: TaskCategory
     let pointsPerMinute: CGFloat
-    private var color: Color { placement.isValid ? placement.task.kind.color : .red }
+    @Environment(\.colorScheme) private var colorScheme
+    private var color: Color { placement.isValid ? category.textColor(in: colorScheme) : .red }
 
     var body: some View {
-        TimelineTaskCard(task: placement.task, hovering: true, pointsPerMinute: pointsPerMinute,
+        TimelineTaskCard(task: placement.task, category: category, hovering: true, pointsPerMinute: pointsPerMinute,
                          tint: color, showsCompactTime: true)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
             .overlay {
@@ -168,7 +176,7 @@ private struct PlacementPreview: View {
 
 private struct TimelineBlock: View {
     let task: DayTask
-    let store: PlannerStore
+    @ObservedObject var store: PlannerStore
     @ObservedObject var drag: TaskDragState
     let pointsPerMinute: CGFloat
     let toggle: () -> Void
@@ -177,7 +185,7 @@ private struct TimelineBlock: View {
     @State private var hovering = false
 
     var body: some View {
-        TimelineTaskCard(task: task, hovering: hovering, pointsPerMinute: pointsPerMinute, toggle: toggle)
+        TimelineTaskCard(task: task, category: store.category(for: task.kind), hovering: hovering, pointsPerMinute: pointsPerMinute, toggle: toggle)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)

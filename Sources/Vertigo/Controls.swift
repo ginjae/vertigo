@@ -204,11 +204,12 @@ struct ChoiceLabel: View {
 
 struct TaskKindPicker: View {
     @Binding var selection: TaskKind
+    let categories: [TaskCategory]
 
     var body: some View {
         ChoicePicker(title: "분류", selection: $selection) {
-            ForEach(TaskKind.allCases) { kind in
-                ChoiceLabel(title: kind.title, systemImage: "tag", color: kind.color).tag(kind)
+            ForEach(categories) { category in
+                Text("\(category.emoji) \(category.title)").tag(category.id)
             }
         }
         .help("분류 선택")

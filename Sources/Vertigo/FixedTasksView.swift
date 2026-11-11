@@ -4,6 +4,7 @@ struct FixedTasksView: View {
     @ObservedObject var store: PlannerStore
     @State private var editor: FixedTask?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,15 +30,15 @@ struct FixedTasksView: View {
             } else {
                 List {
                     ForEach(store.fixedTasks) { task in
+                        let category = store.category(for: task.kind)
                         HStack(spacing: 16) {
-                            Image(systemName: "pin.fill").font(.system(size: 16))
-                                .foregroundStyle(task.kind.color)
+                            Text(category.emoji).font(.system(size: 20))
                                 .frame(width: 38, height: 38)
-                                .background(task.kind.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
+                                .background(category.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(task.title).font(.system(size: 14, weight: .medium))
                                 HStack(spacing: 12) {
-                                    Label(task.kind.title, systemImage: "tag").foregroundStyle(task.kind.color)
+                                    Text(category.title).foregroundStyle(category.textColor(in: colorScheme))
                                     Label(task.startMinute == nil ? "시간 미지정" : task.template.timeLabel, systemImage: "clock")
                                     Text(durationLabel(task.duration))
                                     Label(task.recurrenceLabel, systemImage: "repeat")
@@ -100,7 +101,9 @@ private struct FixedTaskEditor: View {
     init(store: PlannerStore, original: FixedTask) {
         self.store = store
         self.original = original
-        _draft = State(initialValue: original.template)
+        var initial = original.template
+        initial.kind = store.category(for: original.kind).id
+        _draft = State(initialValue: initial)
         _repeatEveryDay = State(initialValue: original.weekdays == Weekday.everyDay)
         _weekdays = State(initialValue: original.weekdays == Weekday.everyDay
                           ? [.monday, .tuesday, .wednesday, .thursday, .friday] : original.weekdays)
@@ -141,7 +144,7 @@ private struct FixedTaskEditor: View {
                     .padding(.horizontal, ControlLayout.fieldInset).padding(.bottom, 10)
                 }
                 EditorFieldDivider()
-                TaskScheduleFields(task: $draft)
+                TaskScheduleFields(task: $draft, store: store)
             }
             if let errorText {
                 EditorValidationNotice(message: errorText)
