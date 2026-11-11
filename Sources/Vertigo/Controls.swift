@@ -66,14 +66,13 @@ struct EditorValidationNotice: View {
 
 private struct ControlHover<HoverShape: Shape>: ViewModifier {
     let shape: HoverShape
-    let enabled: Bool
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                shape.fill(Color.primary.opacity(enabled && isEnabled && hovering ? 0.08 : 0))
+                shape.fill(Color.primary.opacity(isEnabled && hovering ? 0.08 : 0))
                     .allowsHitTesting(false)
             }
             .contentShape(shape)
@@ -82,8 +81,8 @@ private struct ControlHover<HoverShape: Shape>: ViewModifier {
 }
 
 extension View {
-    func controlHover<HoverShape: Shape>(in shape: HoverShape, enabled: Bool = true) -> some View {
-        modifier(ControlHover(shape: shape, enabled: enabled))
+    func controlHover<HoverShape: Shape>(in shape: HoverShape) -> some View {
+        modifier(ControlHover(shape: shape))
     }
 }
 
@@ -142,7 +141,6 @@ struct IconActionButton: View {
 struct ChoicePicker<Selection: Hashable, Content: View>: View {
     let title: String
     @Binding var selection: Selection
-    var showsHover = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -152,7 +150,7 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
             .controlSize(.regular)
             .padding(.horizontal, ControlLayout.labelInset)
             .padding(.vertical, 3)
-            .controlHover(in: Capsule(), enabled: showsHover)
+            .controlHover(in: Capsule())
     }
 }
 
@@ -207,18 +205,40 @@ struct ChoiceLabel: View {
 struct TaskKindPicker: View {
     @Binding var selection: TaskKind
     let categories: [TaskCategory]
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 0) {
-            if let category = categories.first(where: { $0.id == selection }) {
-                CategorySymbolView(category: category, size: 11).padding(.leading, ControlLayout.labelInset)
-            }
-            ChoicePicker(title: "분류", selection: $selection, showsHover: false) {
-                ForEach(categories) { category in Text(category.title).tag(category.id) }
+        ChoicePicker(title: "분류", selection: $selection) {
+            ForEach(categories) { category in
+                Label {
+                    Text(category.title)
+                } icon: {
+                    Image(nsImage: menuIcon(for: category)).renderingMode(.original)
+                }
+                .tag(category.id)
             }
         }
-        .controlHover(in: Capsule())
         .help("분류 선택")
+    }
+
+    private func menuIcon(for category: TaskCategory) -> NSImage {
+        let size = NSSize(width: ControlLayout.iconWidth, height: ControlLayout.iconWidth)
+        let symbol = NSImage(systemSymbolName: category.symbol.rawValue, accessibilityDescription: category.symbol.title)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        let tint = NSColor(category.textColor(in: colorScheme))
+        // Native menu items discard SwiftUI foreground styles. Bake the tint into a non-template image.
+        let image = NSImage(size: size, flipped: false) { bounds in
+            guard let symbol, symbol.size.width > 0, symbol.size.height > 0 else { return false }
+            let scale = min(bounds.width / symbol.size.width, bounds.height / symbol.size.height)
+            let width = symbol.size.width * scale, height = symbol.size.height * scale
+            symbol.draw(in: NSRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height))
+            tint.setFill()
+            bounds.fill(using: .sourceIn)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = category.symbol.title
+        return image
     }
 }
 
