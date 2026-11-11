@@ -47,3 +47,5 @@ swift test
 버튼과 선택 컨트롤을 추가할 때는 [Controls.swift](Sources/Vertigo/Controls.swift)의 기존 컴포넌트를 사용합니다. 단일 선택은 `ChoicePicker`, 분류와 소요 시간은 `TaskKindPicker`·`TaskDurationPicker`, 일반 동작은 `ActionButton`, 아이콘만 있는 동작은 `IconActionButton`으로 맞춥니다. 여러 요일 선택은 버튼형 토글을 사용합니다.
 
 아이콘 폭·글자 간격·좌우 안쪽 여백은 `ControlLayout`에서 함께 관리합니다. 편집창은 선택칸 폭과 바깥 여백을 공유하며, 새 할 일 입력칸도 같은 크기와 스타일의 선택 컨트롤을 사용합니다. 날짜 이동과 완료 체크는 기존 원형 컨트롤을 유지합니다. 화면을 추가하거나 수정한 뒤에는 긴 선택값, 비활성 상태, 키보드 선택과 포커스 복귀도 확인합니다.
+
+선택 컨트롤에는 알약 모양의 hover 배경을, 완료 체크에는 분류 색의 원형 강조를 사용합니다. hover는 애니메이션 없이 즉시 반영하고 컨트롤 크기를 바꾸지 않습니다. 새 할 일 입력칸의 분류·소요 시간 선택 사이는 `ControlLayout.choiceSpacing`으로 관리합니다.

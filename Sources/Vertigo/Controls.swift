@@ -8,6 +8,29 @@ enum ControlLayout {
     static let editorWidth: CGFloat = 420
     static let formChoiceWidth: CGFloat = 156
     static let timeChoiceWidth: CGFloat = 64
+    static let choiceSpacing: CGFloat = 20
+}
+
+private struct ControlHover<HoverShape: Shape>: ViewModifier {
+    let shape: HoverShape
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                shape.fill(Color.primary.opacity(isEnabled && hovering ? 0.08 : 0))
+                    .allowsHitTesting(false)
+            }
+            .contentShape(shape)
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func controlHover<HoverShape: Shape>(in shape: HoverShape) -> some View {
+        modifier(ControlHover(shape: shape))
+    }
 }
 
 /// Native controls share one label geometry so icons do not change their optical insets.
@@ -70,6 +93,40 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
             .pickerStyle(.menu)
             .buttonStyle(.borderless)
             .controlSize(.regular)
+            .padding(.horizontal, ControlLayout.labelInset)
+            .padding(.vertical, 3)
+            .controlHover(in: Capsule())
+    }
+}
+
+struct TaskCompletionButton: View {
+    let task: DayTask
+    let size: CGFloat
+    let color: Color
+    var weight: Font.Weight = .regular
+    var idleColor: Color = .secondary
+    var idleOpacity: Double = 1
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    private var highlighted: Bool { isEnabled && hovering }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(task.isComplete || highlighted ? color : idleColor)
+                .opacity(task.isComplete || highlighted ? 1 : idleOpacity)
+                .frame(width: size, height: size)
+                .background(Circle().fill(color.opacity(highlighted ? 0.18 : 0)))
+                .overlay(Circle().strokeBorder(color.opacity(highlighted ? 0.65 : 0), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .contentShape(Circle())
+        .onHover { hovering = $0 }
+        .accessibilityLabel(task.isComplete ? "완료 취소: \(task.title)" : "완료: \(task.title)")
+        .help(task.isComplete ? "완료 취소" : "완료로 표시")
     }
 }
 

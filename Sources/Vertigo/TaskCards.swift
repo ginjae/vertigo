@@ -19,11 +19,7 @@ struct TaskRowCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button(action: toggle) {
-                Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18, weight: .light))
-                    .foregroundStyle(task.isComplete ? task.kind.color : .secondary)
-            }.buttonStyle(.plain).accessibilityLabel(task.isComplete ? "완료 취소: \(task.title)" : "완료: \(task.title)")
+            TaskCompletionButton(task: task, size: 18, color: task.kind.color, weight: .light, action: toggle)
             VStack(alignment: .leading, spacing: 6) {
                 Text(task.title).font(.system(size: 13, weight: .medium))
                     .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
@@ -78,10 +74,7 @@ struct TimelineTaskCard: View {
                 }
             }
             Spacer(minLength: 0)
-            Button(action: toggle) {
-                Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14)).opacity(task.isComplete ? 1 : 0.5)
-            }.buttonStyle(.plain).accessibilityLabel(task.isComplete ? "완료 취소: \(task.title)" : "완료: \(task.title)")
+            TaskCompletionButton(task: task, size: 14, color: color, idleColor: color, idleOpacity: 0.5, action: toggle)
         }
         .padding(.horizontal, 9)
         .frame(height: CGFloat(task.duration) * pointsPerMinute - 3)

@@ -82,6 +82,7 @@ struct PlannerView: View {
                 .help("날짜 선택")
                 .accessibilityLabel("날짜 선택")
                 .accessibilityValue(store.selectedDate.formatted(date: .complete, time: .omitted))
+                .controlHover(in: Capsule())
                 .popover(isPresented: $showingCalendar, arrowEdge: .bottom) {
                     CalendarPicker(selection: $store.selectedDate)
                         .fixedSize().padding(12)
@@ -168,11 +169,13 @@ struct PlannerView: View {
                         .accessibilityLabel("새 할 일 이름")
                 }
                 HStack(spacing: 8) {
-                    TaskKindPicker(selection: $draftKind)
-                        .labelsHidden().fixedSize()
-                        .accessibilityLabel("새 할 일 분류")
-                    TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
-                        .labelsHidden().fixedSize()
+                    HStack(spacing: ControlLayout.choiceSpacing) {
+                        TaskKindPicker(selection: $draftKind)
+                            .labelsHidden().fixedSize()
+                            .accessibilityLabel("새 할 일 분류")
+                        TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
+                            .labelsHidden().fixedSize()
+                    }
                     Spacer(minLength: 0)
                     ActionButton(title: "추가", action: addTask)
                         .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

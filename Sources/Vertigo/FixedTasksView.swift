@@ -132,6 +132,7 @@ private struct FixedTaskEditor: View {
                                 )) { Text(weekday.title).frame(minWidth: 22) }
                                 .toggleStyle(.button)
                                 .buttonBorderShape(.capsule)
+                                .controlHover(in: Capsule())
                                 .accessibilityLabel("\(weekday.title)요일 반복")
                             }
                         }
