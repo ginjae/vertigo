@@ -7,7 +7,6 @@ enum ControlLayout {
     static let sheetInset: CGFloat = 24
     static let editorWidth: CGFloat = 420
     static let formChoiceWidth: CGFloat = 156
-    static let timeChoiceWidth: CGFloat = 64
     static let choiceSpacing: CGFloat = 20
     static let editorInset: CGFloat = 20
     static let editorSpacing: CGFloat = 14
@@ -257,19 +256,5 @@ struct CategorySymbolView: View {
             .foregroundStyle(category.textColor(in: colorScheme))
             .frame(width: size + 2, height: size + 2)
             .accessibilityHidden(true)
-    }
-}
-
-struct TaskDurationPicker: View {
-    @Binding var selection: Int
-    var durations = Array(stride(from: 15, through: 720, by: 15))
-
-    var body: some View {
-        ChoicePicker(title: "소요 시간", selection: $selection) {
-            ForEach(durations, id: \.self) { duration in
-                ChoiceLabel(title: durationLabel(duration), systemImage: "clock").tag(duration)
-            }
-        }
-        .help("소요 시간 선택")
     }
 }

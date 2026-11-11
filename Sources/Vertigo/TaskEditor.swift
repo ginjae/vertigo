@@ -65,7 +65,7 @@ struct TaskScheduleFields: View {
             }
             EditorFieldDivider()
             EditorFieldRow(title: "소요 시간") {
-                TaskDurationPicker(selection: $task.duration)
+                TaskDurationInput(selection: $task.duration)
                     .labelsHidden().frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
             }
             EditorFieldDivider()
@@ -77,16 +77,9 @@ struct TaskScheduleFields: View {
             if let start = task.startMinute {
                 EditorFieldDivider()
                 EditorFieldRow(title: "시작 시간") {
-                    HStack(spacing: 6) {
-                        ChoicePicker(title: "시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
-                            ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
-                        }.labelsHidden().frame(width: ControlLayout.timeChoiceWidth)
-                        Text(":")
-                        ChoicePicker(title: "분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
-                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
-                        }.labelsHidden().frame(width: ControlLayout.timeChoiceWidth)
-                    }
-                    .monospacedDigit()
+                    TaskStartTimeInput(selection: Binding(
+                        get: { task.startMinute ?? 9 * 60 }, set: { task.startMinute = $0 }
+                    ))
                     .frame(width: ControlLayout.formChoiceWidth, alignment: .trailing)
                 }
                 EditorFieldDivider()

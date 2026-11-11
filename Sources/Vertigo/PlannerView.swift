@@ -6,6 +6,7 @@ struct PlannerView: View {
     @State private var draftDuration = 30
     @State private var draftKind = TaskKind.focus
     @FocusState private var newTaskFocused: Bool
+    @FocusState private var durationFocused: Bool
     @State private var editor: DayTask?
     @State private var showingCalendar = false
     @State private var showingFixedTasks = false
@@ -108,7 +109,6 @@ struct PlannerView: View {
             if store.message != nil { newTaskFocused = false }
             else { focusNewTask() }
         }
-        .onChange(of: draftDuration) { focusNewTask() }
         .onChange(of: draftKind) { focusNewTask() }
         .onChange(of: drag.session?.id) { if drag.session == nil { focusNewTask() } }
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focusNewTask() }
@@ -181,7 +181,7 @@ struct PlannerView: View {
                         TaskKindPicker(selection: $draftKind, categories: store.categories)
                             .labelsHidden().frame(width: 84)
                             .accessibilityLabel("새 할 일 분류")
-                        TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
+                        TaskDurationInput(selection: $draftDuration, focus: $durationFocused, onCommit: focusNewTask)
                             .labelsHidden().fixedSize()
                     }
                     Spacer(minLength: 0)
@@ -262,7 +262,8 @@ struct PlannerView: View {
     private func focusNewTask() {
         // Wait for native sheets and menus to finish returning their first responder.
         Task { @MainActor in
-            guard editor == nil, !showingCalendar, !showingFixedTasks, !showingCategories, store.message == nil, drag.session == nil else { return }
+            guard !durationFocused, editor == nil, !showingCalendar, !showingFixedTasks, !showingCategories,
+                  store.message == nil, drag.session == nil else { return }
             newTaskFocused = true
         }
     }

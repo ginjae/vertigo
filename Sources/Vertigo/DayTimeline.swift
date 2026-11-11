@@ -11,15 +11,15 @@ struct DayTimeline: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             VStack(spacing: 0) {
                 HStack {
-                    Text("타임라인").font(.headline)
+                    Text("타임라인").font(.system(size: 14, weight: .bold))
                     Spacer()
                     GeometryReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
                                 ForEach(store.categories) { category in
                                     HStack(spacing: 5) {
-                                        CategorySymbolView(category: category, size: 10)
-                                        Text(category.title).font(.system(size: 11)).foregroundStyle(.secondary)
+                                        CategorySymbolView(category: category, size: 11)
+                                        Text(category.title).font(.system(size: 12)).foregroundStyle(.secondary)
                                     }.fixedSize().help(category.title)
                                 }
                             }.frame(minWidth: proxy.size.width, alignment: .trailing)
@@ -47,9 +47,9 @@ struct DayTimeline: View {
                                     }
                                 if store.tasks.isEmpty && drag.placement == nil {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text("오늘의 시간을 만들어 보세요").font(.system(size: 13, weight: .medium))
+                                        Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
                                         Text("할 일을 끌어 놓거나 빈 시간을 더블클릭하세요.")
-                                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                                            .font(.system(size: 12)).foregroundStyle(.secondary)
                                     }
                                     .padding(16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +101,7 @@ struct DayTimeline: View {
             ForEach(0..<24) { hour in
                 HStack(alignment: .top, spacing: 14) {
                     Text(clockLabel(hour * 60))
-                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
+                        .font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                         .frame(width: 42, alignment: .trailing)
                     GeometryReader { proxy in
                         Path { path in
@@ -120,7 +120,7 @@ struct DayTimeline: View {
         }
         .contentShape(Rectangle())
         .overlay(alignment: .bottomLeading) {
-            Text("24:00").font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
+            Text("24:00").font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                 .frame(width: 52, alignment: .trailing).offset(y: 6)
         }
     }
@@ -128,7 +128,7 @@ struct DayTimeline: View {
     private func nowLine(_ now: Date, width: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text(clockLabel(DayPlan.minute(now)))
-                .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                .font(.system(size: 10, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(Color.red).frame(width: 48, alignment: .trailing)
             HStack(spacing: 0) {
                 Circle().fill(.red).frame(width: 5, height: 5)
@@ -160,7 +160,7 @@ struct TimelineStatus: View {
             Spacer()
             Text("00:00–24:00").monospacedDigit()
         }
-        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 

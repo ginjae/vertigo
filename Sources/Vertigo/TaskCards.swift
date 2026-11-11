@@ -66,18 +66,18 @@ struct TimelineTaskCard: View {
                 .padding(.vertical, 4)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    CategorySymbolView(category: category, size: 11)
-                    Text(task.title).font(.system(size: 12, weight: .medium))
+                    CategorySymbolView(category: category, size: 12)
+                    Text(task.title).font(.system(size: 14, weight: .bold))
                         .strikethrough(task.isComplete).lineLimit(1)
                     if showsCompactTime && task.duration < 30 {
                         Spacer(minLength: 0)
-                        Text(task.timeLabel).font(.system(size: 10)).monospacedDigit()
+                        Text(task.timeLabel).font(.system(size: 11)).monospacedDigit()
                             .fixedSize().opacity(0.75)
                     }
                 }
                 if task.duration >= 30 {
                     Text(task.timeLabel + " · " + durationLabel(task.duration))
-                        .font(.system(size: 10)).monospacedDigit().opacity(0.75)
+                        .font(.system(size: 12)).monospacedDigit().opacity(0.75)
                 }
             }
             Spacer(minLength: 0)
