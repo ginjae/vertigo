@@ -44,8 +44,8 @@ struct TaskRowCard: View {
                 .opacity(hovering && !task.isComplete ? 1 : 0).padding(.top, 3).accessibilityHidden(true)
         }
         .padding(12)
-        .background(hovering ? Color(nsColor: .controlBackgroundColor) : Color(nsColor: .textBackgroundColor).opacity(0.65),
-                    in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
