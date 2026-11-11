@@ -40,6 +40,8 @@ struct DayTimeline: View {
                             ZStack(alignment: .topLeading) {
                                 grid
                                     .onTapGesture(count: 2, coordinateSpace: .local) { location in
+                                        guard location.x >= TimelineLayout.leadingInset,
+                                              location.x <= geometry.size.width - TimelineLayout.cardTrailingInset else { return }
                                         let minute = min(1425, max(0, DayPlan.snapped(location.y / hourHeight * 60)))
                                         edit(DayTask(title: "", startMinute: minute))
                                     }
@@ -52,7 +54,7 @@ struct DayTimeline: View {
                                     .padding(16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                                    .padding(.leading, 66).padding(.trailing, 24)
+                                    .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.cardTrailingInset)
                                     .offset(y: hourHeight * 9 + 10)
                                     .allowsHitTesting(false)
                                 }
@@ -60,15 +62,15 @@ struct DayTimeline: View {
                                     TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: hourHeight / 60,
                                                   toggle: { store.toggle(task) }, edit: { edit(task) },
                                                   unschedule: { store.schedule(task.id, at: nil) })
-                                        .frame(width: max(1, geometry.size.width - 90))
-                                        .offset(x: 66, y: CGFloat(task.startMinute!) / 60 * hourHeight)
+                                        .frame(width: max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.trailingInset))
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) / 60 * hourHeight)
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
                                 }
                                 if let placement = drag.placement {
                                     PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: hourHeight / 60)
-                                        .frame(width: max(1, geometry.size.width - 90),
+                                        .frame(width: max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.cardTrailingInset),
                                                height: CGFloat(placement.task.duration) / 60 * hourHeight - 3)
-                                        .offset(x: 66, y: CGFloat(placement.task.startMinute!) / 60 * hourHeight)
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(placement.task.startMinute!) / 60 * hourHeight)
                                         .allowsHitTesting(false)
                                         .zIndex(3)
                                 }
@@ -112,7 +114,7 @@ struct DayTimeline: View {
                         }.stroke(.quaternary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                     }
                 }
-                .padding(.leading, 10).padding(.trailing, 24)
+                .padding(.leading, 10).padding(.trailing, TimelineLayout.cardTrailingInset)
                 .frame(height: hourHeight).id(hour)
             }
         }
@@ -133,7 +135,7 @@ struct DayTimeline: View {
                 Rectangle().fill(.red.opacity(0.7)).frame(height: 1)
             }
         }
-        .frame(width: width - 24, height: 12)
+        .frame(width: width - TimelineLayout.cardTrailingInset - 4, height: 12)
         .offset(x: 4, y: CGFloat(DayPlan.minute(now)) / 60 * hourHeight - 6)
         .allowsHitTesting(false)
     }
@@ -191,9 +193,25 @@ private struct TimelineBlock: View {
     let edit: () -> Void
     let unschedule: () -> Void
     @State private var hovering = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var category: TaskCategory { store.category(for: task.kind) }
+    private var height: CGFloat { CGFloat(task.duration) * pointsPerMinute - 3 }
 
     var body: some View {
-        TimelineTaskCard(task: task, category: store.category(for: task.kind), hovering: hovering, pointsPerMinute: pointsPerMinute, toggle: toggle)
+        HStack(spacing: TimelineLayout.completionSpacing) {
+            draggableCard.frame(maxWidth: .infinity)
+            TaskCompletionButton(task: task, size: 14, color: category.textColor(in: colorScheme),
+                                 idleColor: category.textColor(in: colorScheme), idleOpacity: 0.5,
+                                 hitSize: min(TimelineLayout.completionWidth, height), action: toggle)
+                .frame(width: TimelineLayout.completionWidth)
+        }
+        .frame(height: height)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(task.title), \(task.timeLabel)")
+    }
+
+    private var draggableCard: some View {
+        TimelineTaskCard(task: task, category: category, hovering: hovering, pointsPerMinute: pointsPerMinute)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
@@ -203,8 +221,6 @@ private struct TimelineBlock: View {
             Button("시간 배치 해제", action: unschedule)
         }
         .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동하거나 더블클릭하여 수정"))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(task.title), \(task.timeLabel)")
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }

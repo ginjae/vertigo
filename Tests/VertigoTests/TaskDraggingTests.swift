@@ -232,6 +232,29 @@ struct TaskDraggingTests {
         }
     }
 
+    @Test func completionColumnAndItsGapCannotReceiveTimelineDrops() throws {
+        for x: CGFloat in [1044, 1062] {
+            try withStore { store, drag, repository in
+                let task = DayTask(title: "완료 버튼 옆으로 이동")
+                #expect(store.upsert(task))
+                let token = try begin(task, store: store, drag: drag)
+                let point = CGPoint(x: x, y: 220)
+                drag.move(to: point, store: store)
+                #expect(drag.placement == nil)
+                #expect(!drag.end(token, at: point, store: store))
+                #expect(store.tasks == [task])
+                #expect(try repository.load() == store.data)
+            }
+        }
+        try withStore { store, drag, _ in
+            let task = DayTask(title: "카드 오른쪽 끝으로 이동")
+            #expect(store.upsert(task))
+            let token = try begin(task, store: store, drag: drag)
+            #expect(drag.end(token, at: CGPoint(x: 1039, y: 220), store: store))
+            #expect(store.tasks.first?.startMinute == 615)
+        }
+    }
+
     @Test func cancelledOrPreviousSessionsCannotCommitOrClearTheNextDrag() throws {
         try withStore { store, drag, _ in
             let task = DayTask(title: "취소와 재시도")

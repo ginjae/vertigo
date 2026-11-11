@@ -54,7 +54,6 @@ struct TimelineTaskCard: View {
     let category: TaskCategory
     let hovering: Bool
     let pointsPerMinute: CGFloat
-    var toggle: () -> Void = {}
     var tint: Color?
     var showsCompactTime = false
     @Environment(\.colorScheme) private var colorScheme
@@ -82,7 +81,6 @@ struct TimelineTaskCard: View {
                 }
             }
             Spacer(minLength: 0)
-            TaskCompletionButton(task: task, size: 14, color: labelColor, idleColor: labelColor, idleOpacity: 0.5, action: toggle)
         }
         .padding(.horizontal, 9)
         .frame(height: CGFloat(task.duration) * pointsPerMinute - 3)

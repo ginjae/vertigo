@@ -9,6 +9,14 @@ enum TaskListLayout {
     static let returnCardHeight: CGFloat = 64
 }
 
+enum TimelineLayout {
+    static let leadingInset: CGFloat = 66
+    static let trailingInset: CGFloat = 24
+    static let completionWidth: CGFloat = 28
+    static let completionSpacing: CGFloat = 8
+    static let cardTrailingInset = trailingInset + completionWidth + completionSpacing
+}
+
 struct TaskDragFramesKey: PreferenceKey {
     static var defaultValue: [TaskDragRegion: CGRect] { [:] }
     static func reduce(value: inout [TaskDragRegion: CGRect], nextValue: () -> [TaskDragRegion: CGRect]) {
@@ -89,7 +97,8 @@ final class TaskDragState: ObservableObject {
 
         if let timeline = frames[.timeline],
            frames[.timelineViewport]?.contains(point) == true,
-           point.x >= timeline.minX + 66, point.x <= timeline.maxX - 24,
+           point.x >= timeline.minX + TimelineLayout.leadingInset,
+           point.x <= timeline.maxX - TimelineLayout.cardTrailingInset,
            point.y >= timeline.minY, point.y <= timeline.maxY {
             let proposed = DayPlan.placement(task, near: (point.y - timeline.minY) / pointsPerMinute,
                                             grabOffset: session.grabOffset, among: store.tasks)

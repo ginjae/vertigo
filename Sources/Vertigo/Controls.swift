@@ -161,6 +161,7 @@ struct TaskCompletionButton: View {
     var weight: Font.Weight = .regular
     var idleColor: Color = .secondary
     var idleOpacity: Double = 1
+    var hitSize: CGFloat?
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
@@ -176,9 +177,10 @@ struct TaskCompletionButton: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(color.opacity(highlighted ? 0.18 : 0)))
                 .overlay(Circle().strokeBorder(color.opacity(highlighted ? 0.65 : 0), lineWidth: 1))
+                .frame(width: hitSize ?? size, height: hitSize ?? size)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .contentShape(Circle())
         .onHover { hovering = $0 }
         .accessibilityLabel(task.isComplete ? "완료 취소: \(task.title)" : "완료: \(task.title)")
         .help(task.isComplete ? "완료 취소" : "완료로 표시")
