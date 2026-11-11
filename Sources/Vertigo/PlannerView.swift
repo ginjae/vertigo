@@ -19,7 +19,12 @@ struct PlannerView: View {
             HStack(spacing: 0) {
                 taskList.frame(width: 330)
                 Divider()
-                DayTimeline(store: store, drag: drag, edit: { editor = $0 })
+                DayTimeline(store: store, drag: drag, edit: { editor = $0 }, manageCategories: {
+                    newTaskFocused = false
+                    showingCalendar = false
+                    drag.reset()
+                    showingCategories = true
+                })
             }
             Divider()
             HStack(spacing: 0) {
@@ -41,15 +46,6 @@ struct PlannerView: View {
         .onExitCommand { drag.reset() }
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
-            ToolbarItem {
-                ActionButton(title: "분류 관리", systemImage: "tag") {
-                    newTaskFocused = false
-                    showingCalendar = false
-                    drag.reset()
-                    showingCategories = true
-                }
-            }
-            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 ActionButton(title: "고정 할 일 관리", systemImage: "pin") {
                     newTaskFocused = false

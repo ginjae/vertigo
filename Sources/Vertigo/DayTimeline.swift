@@ -4,6 +4,7 @@ struct DayTimeline: View {
     @ObservedObject var store: PlannerStore
     @ObservedObject var drag: TaskDragState
     let edit: (DayTask) -> Void
+    let manageCategories: () -> Void
     private let hourHeight: CGFloat = 80
 
     var body: some View {
@@ -24,6 +25,13 @@ struct DayTimeline: View {
                             }.frame(minWidth: proxy.size.width, alignment: .trailing)
                         }
                     }.frame(height: 18)
+                    Button(action: manageCategories) {
+                        Image(systemName: "pencil").font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).controlHover(in: Circle())
+                    .accessibilityLabel("분류 관리").help("분류 관리")
                 }.padding(.horizontal, 24).padding(.vertical, 20)
 
                 ScrollViewReader { proxy in
