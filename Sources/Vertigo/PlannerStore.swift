@@ -270,13 +270,18 @@ final class PlannerStore: ObservableObject {
             var tasks = next.days[key] ?? []
             var applied = next.fixedTaskDays[key] ?? []
             for index in tasks.indices.reversed() {
-                guard let id = tasks[index].fixedTaskID, changed.contains(id), !tasks[index].isComplete else { continue }
+                let previous = tasks[index]
+                // Completed instances also catch up with template edits missed by older versions.
+                guard key >= today, let id = previous.fixedTaskID,
+                      changed.contains(id) || previous.isComplete else { continue }
                 guard let fixed = templates.first(where: { $0.id == id }), fixed.occurs(on: key) else {
+                    guard !previous.isComplete else { continue }
                     tasks.remove(at: index)
                     applied.remove(id)
                     continue
                 }
-                let updated = fixed.instance(id: tasks[index].id)
+                var updated = fixed.instance(id: previous.id)
+                updated.isComplete = previous.isComplete
                 if (try? DayPlan.validate(updated, among: tasks)) != nil { tasks[index] = updated }
             }
             for fixed in templates where fixed.occurs(on: key) && !applied.contains(fixed.id) {

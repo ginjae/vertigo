@@ -45,7 +45,7 @@ struct FixedTasksTests {
         }
     }
 
-    @Test func globalEditsPreservePastCompletedAndDaySpecificPlans() throws {
+    @Test func globalEditsUpdateCompletedTasksAndPreservePastAndDaySpecificPlans() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository)
             let today = DayPlan.dayKey(store.selectedDate)
@@ -63,19 +63,104 @@ struct FixedTasksTests {
             let completed = try #require(store.tasks.first { $0.title == "저녁시간" })
             store.toggle(completed)
             let completedKey = DayPlan.dayKey(store.selectedDate)
-            let completedPlan = store.tasks
             var dinner = try #require(store.fixedTasks.first { $0.title == "저녁시간" })
             dinner.title = "저녁 식사"
             dinner.startMinute = 1110
             #expect(store.upsertFixedTask(dinner))
             #expect(store.data.days[pastKey] == past)
             #expect(store.data.days[customKey]?.first { $0.id == customized.id } == customized)
-            #expect(store.data.days[completedKey] == completedPlan)
+            var updatedCompleted = dinner.instance(id: completed.id)
+            updatedCompleted.isComplete = true
+            #expect(store.data.days[completedKey]?.first { $0.id == completed.id } == updatedCompleted)
             let updated = try #require(store.data.days[today]?.first { $0.id == originalToday.id })
             #expect(updated.title == dinner.title)
             #expect(updated.startMinute == 1110)
             store.stepDay(1)
             #expect(store.tasks.first { $0.fixedTaskID == dinner.id }?.startMinute == 1110)
+        }
+    }
+
+    @Test func completedFixedTaskEditsRetainCompletionAndIdentityAcrossRelaunches() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            var fixed = FixedTask(title: "반복 일정", duration: 30, startMinute: 540)
+            #expect(store.upsertFixedTask(fixed))
+            let original = try #require(store.tasks.first)
+            store.toggle(original)
+            fixed.title = "수정한 반복 일정"
+            fixed.startMinute = 600
+            fixed.duration = 45
+            fixed.kind = .work
+            #expect(store.upsertFixedTask(fixed))
+            var expected = fixed.instance(id: original.id)
+            expected.isComplete = true
+            #expect(store.tasks == [expected])
+            #expect(store.completed == 1)
+            #expect(store.scheduledMinutes == 45)
+            let reopened = PlannerStore(repository: repository)
+            #expect(reopened.tasks == [expected])
+            fixed.startMinute = nil
+            #expect(reopened.upsertFixedTask(fixed))
+            expected.startMinute = nil
+            #expect(reopened.tasks == [expected])
+            #expect(reopened.completed == 1)
+            #expect(reopened.scheduledMinutes == 0)
+            #expect(PlannerStore(repository: repository).tasks == [expected])
+        }
+    }
+
+    @Test func reopeningRepairsStaleCompletedSchedulesAndPreservesConflictsPastAndOverrides() throws {
+        try withRepository { repository in
+            let today = Calendar.current.startOfDay(for: .now)
+            func key(_ offset: Int) throws -> String {
+                DayPlan.dayKey(try #require(Calendar.current.date(byAdding: .day, value: offset, to: today)))
+            }
+            let original = FixedTask(title: "이전 일정", duration: 30, startMinute: 540)
+            var fixed = original
+            fixed.title = "변경한 일정"
+            fixed.startMinute = 600
+            fixed.duration = 45
+            var completed = original.instance()
+            completed.isComplete = true
+            var past = completed
+            past.id = UUID()
+            var conflicting = completed
+            conflicting.id = UUID()
+            var custom = completed
+            custom.id = UUID()
+            custom.fixedTaskID = nil
+            custom.startMinute = 720
+            let meeting = DayTask(title: "기존 일정", duration: 30, kind: .work, startMinute: 600)
+            let pastKey = try key(-1), todayKey = try key(0), conflictKey = try key(1), customKey = try key(2)
+            let days = [pastKey: [past], todayKey: [completed], conflictKey: [conflicting, meeting], customKey: [custom]]
+            try repository.save(PlannerData(days: days, fixedTasks: [fixed],
+                                           fixedTaskDays: Dictionary(uniqueKeysWithValues: days.keys.map { ($0, [fixed.id]) })))
+            let store = PlannerStore(repository: repository)
+            var expected = fixed.instance(id: completed.id)
+            expected.isComplete = true
+            #expect(store.tasks == [expected])
+            #expect(store.data.days[pastKey] == [past])
+            #expect(store.data.days[conflictKey] == [conflicting, meeting])
+            #expect(store.data.days[customKey] == [custom])
+            let reopened = PlannerStore(repository: repository)
+            #expect(reopened.data == store.data)
+        }
+    }
+
+    @Test func removingATemplatePreservesCompletedRecordsAndRemovesPendingInstances() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let fixed = FixedTask(title: "반복 일정", startMinute: 540)
+            #expect(store.upsertFixedTask(fixed))
+            store.toggle(try #require(store.tasks.first))
+            let todayKey = DayPlan.dayKey(store.selectedDate)
+            let completed = store.tasks
+            store.stepDay(1)
+            #expect(store.tasks.count == 1)
+            #expect(store.removeFixedTask(fixed))
+            #expect(store.tasks.isEmpty)
+            #expect(store.data.days[todayKey] == completed)
+            #expect(PlannerStore(repository: repository).tasks == completed)
         }
     }
 
@@ -106,8 +191,10 @@ struct FixedTasksTests {
     @Test func legacyMealMigrationHonorsDeletedAndCustomizedMeals() throws {
         try withRepository { repository in
             let day = DayPlan.dayKey(.now)
+            let pastKey = DayPlan.dayKey(try #require(Calendar.current.date(byAdding: .day, value: -1, to: .now)))
             let dinner = DayTask(title: "저녁", duration: 60, kind: .life, startMinute: 1050)
-            let legacy = PlannerData(days: [day: [dinner]], mealDefaultDays: [day])
+            let pastDinner = DayTask(title: "저녁", duration: 60, kind: .life, isComplete: true, startMinute: 1050)
+            let legacy = PlannerData(days: [day: [dinner], pastKey: [pastDinner]], mealDefaultDays: [day, pastKey])
             try repository.save(legacy)
             let store = PlannerStore(repository: repository)
             #expect(store.fixedTasks.count == 2)
@@ -118,6 +205,9 @@ struct FixedTasksTests {
             #expect(store.tasks.first?.fixedTaskID != nil)
             let before = store.data
             let fixedDinner = try #require(store.fixedTasks.first { $0.title == "저녁시간" })
+            var expectedPast = pastDinner
+            expectedPast.fixedTaskID = fixedDinner.id
+            #expect(store.data.days[pastKey] == [expectedPast])
             #expect(store.upsertFixedTask(fixedDinner))
             #expect(store.data == before)
             let reopened = PlannerStore(repository: repository)

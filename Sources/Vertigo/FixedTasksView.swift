@@ -65,8 +65,8 @@ struct FixedTasksView: View {
             Divider()
             HStack(alignment: .bottom, spacing: 24) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("변경은 오늘과 앞으로의 계획에 반영됩니다. 지난 기록과 날짜에서 따로 바꾼 일, 완료한 일은 유지됩니다.")
-                    Text("다른 일정과 겹치는 날에는 기존 계획을 유지합니다.")
+                    Text("변경은 오늘과 앞으로의 계획에 반영되며, 완료 여부는 유지됩니다.")
+                    Text("지난 기록과 날짜에서 따로 바꾼 일, 다른 일정과 겹치는 날은 기존 계획을 유지합니다.")
                 }
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
