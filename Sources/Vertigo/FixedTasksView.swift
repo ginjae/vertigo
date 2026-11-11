@@ -40,9 +40,8 @@ struct FixedTasksView: View {
                                     Label(task.kind.title, systemImage: "tag").foregroundStyle(task.kind.color)
                                     Label(task.startMinute == nil ? "시간 미지정" : task.template.timeLabel, systemImage: "clock")
                                     Text(durationLabel(task.duration))
-                                }.font(.system(size: 11)).foregroundStyle(.secondary)
-                                Label(task.recurrenceLabel, systemImage: "repeat")
-                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Label(task.recurrenceLabel, systemImage: "repeat")
+                                }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             ActionButton(title: "수정") { editor = task }
