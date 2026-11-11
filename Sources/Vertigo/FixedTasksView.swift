@@ -110,13 +110,13 @@ private struct FixedTaskEditor: View {
     private var existing: Bool { store.fixedTasks.contains { $0.id == original.id } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: ControlLayout.editorSpacing) {
             Text(existing ? "고정 할 일 수정" : "고정 할 일 추가").font(.title2.weight(.semibold))
             TextField("어떤 일을 반복할까요?", text: $draft.title)
                 .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
                 .accessibilityLabel("고정 할 일 이름")
-            Form {
-                LabeledContent("반복") {
+            EditorFieldGroup {
+                EditorFieldRow(title: "반복") {
                     ChoicePicker(title: "반복", selection: $repeatEveryDay) {
                         ChoiceLabel(title: "매일", systemImage: "repeat").tag(true)
                         ChoiceLabel(title: "특정 요일", systemImage: "calendar").tag(false)
@@ -139,11 +139,13 @@ private struct FixedTaskEditor: View {
                         Text("반복할 요일을 여러 개 선택할 수 있어요.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, ControlLayout.fieldInset).padding(.bottom, 10)
                 }
+                EditorFieldDivider()
                 TaskScheduleFields(task: $draft)
-            }.formStyle(.grouped)
+            }
             if let errorText {
-                Text(errorText).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                EditorValidationNotice(message: errorText)
             }
             HStack {
                 Spacer()
@@ -152,7 +154,8 @@ private struct FixedTaskEditor: View {
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!repeatEveryDay && weekdays.isEmpty))
             }
         }
-        .padding(ControlLayout.sheetInset).frame(width: ControlLayout.editorWidth)
+        .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
+        .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
         .onAppear { titleFocused = true }
         .onChange(of: draft) { errorText = nil }

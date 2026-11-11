@@ -9,6 +9,59 @@ enum ControlLayout {
     static let formChoiceWidth: CGFloat = 156
     static let timeChoiceWidth: CGFloat = 64
     static let choiceSpacing: CGFloat = 20
+    static let editorInset: CGFloat = 20
+    static let editorSpacing: CGFloat = 14
+    static let fieldInset: CGFloat = 12
+    static let fieldHeight: CGFloat = 36
+}
+
+struct EditorFieldGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0, content: content)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+struct EditorFieldRow<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+            Spacer(minLength: 12)
+            content()
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, ControlLayout.fieldInset)
+        .frame(minHeight: ControlLayout.fieldHeight)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct EditorFieldDivider: View {
+    var body: some View { Divider().padding(.horizontal, ControlLayout.fieldInset) }
+}
+
+struct EditorValidationNotice: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 14)).foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(message).font(.system(size: 12)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.orange.opacity(0.16)))
+        .accessibilityElement(children: .combine)
+    }
 }
 
 private struct ControlHover<HoverShape: Shape>: ViewModifier {
