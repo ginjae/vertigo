@@ -169,14 +169,14 @@ struct PlannerView: View {
                 }
                 HStack(spacing: 8) {
                     TaskKindPicker(selection: $draftKind)
-                        .labelsHidden().frame(width: 90)
+                        .labelsHidden().fixedSize()
                         .accessibilityLabel("새 할 일 분류")
                     TaskDurationPicker(selection: $draftDuration, durations: [15, 30, 45, 60, 90, 120])
-                        .labelsHidden().frame(width: 110)
+                        .labelsHidden().fixedSize()
                     Spacer(minLength: 0)
                     ActionButton(title: "추가", action: addTask)
                         .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.controlSize(.small)
+                }.controlSize(.regular)
             }
             .padding(12)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))

@@ -68,6 +68,8 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
     var body: some View {
         Picker(title, selection: $selection, content: content)
             .pickerStyle(.menu)
+            .buttonStyle(.borderless)
+            .controlSize(.regular)
     }
 }
 
