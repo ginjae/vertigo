@@ -1,0 +1,75 @@
+import SwiftUI
+
+struct TaskEditor: View {
+    @ObservedObject var store: PlannerStore
+    let original: DayTask
+    @State private var task: DayTask
+    @State private var errorText: String?
+    @FocusState private var titleFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: PlannerStore, original: DayTask) {
+        self.store = store
+        self.original = original
+        _task = State(initialValue: original)
+    }
+
+    private var existing: Bool { store.tasks.contains { $0.id == original.id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(existing ? "할 일 수정" : "새 할 일").font(.title2.weight(.semibold))
+            TextField("무엇을 할까요?", text: $task.title)
+                .textFieldStyle(.roundedBorder).font(.title3).focused($titleFocused)
+                .accessibilityLabel("할 일 이름")
+            Form {
+                Picker("분류", selection: $task.kind) {
+                    ForEach(TaskKind.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("소요 시간", selection: $task.duration) {
+                    ForEach(Array(stride(from: 15, through: 720, by: 15)), id: \.self) {
+                        Text(durationLabel($0)).tag($0)
+                    }
+                }
+                Toggle("시간 배치", isOn: Binding(
+                    get: { task.startMinute != nil }, set: { task.startMinute = $0 ? 9 * 60 : nil }
+                ))
+                if let start = task.startMinute {
+                    HStack {
+                        Text("시작 시간")
+                        Spacer()
+                        Picker("시", selection: Binding(get: { start / 60 }, set: { task.startMinute = $0 * 60 + start % 60 })) {
+                            ForEach(0..<24) { Text(String(format: "%02d", $0)).tag($0) }
+                        }.labelsHidden().frame(width: 75)
+                        Text(":")
+                        Picker("분", selection: Binding(get: { start % 60 }, set: { task.startMinute = start / 60 * 60 + $0 })) {
+                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                        }.labelsHidden().frame(width: 75)
+                    }
+                    LabeledContent("종료 시간", value: clockLabel(start + task.duration))
+                        .foregroundStyle(.secondary)
+                }
+            }.formStyle(.grouped)
+            if let errorText { Text(errorText).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if existing {
+                    Button("삭제", role: .destructive) { store.remove(original); dismiss() }
+                }
+                Spacer()
+                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(existing ? "저장" : "추가", action: save).keyboardShortcut(.defaultAction)
+                    .disabled(task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(26).frame(width: 420)
+        .onAppear { titleFocused = true }
+        .onChange(of: task) { errorText = nil }
+    }
+
+    private func save() {
+        do { try DayPlan.validate(task, among: store.tasks) }
+        catch { errorText = error.localizedDescription; return }
+        if store.upsert(task) { dismiss() }
+        else { errorText = store.message; store.message = nil }
+    }
+}

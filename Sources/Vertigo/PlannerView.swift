@@ -1,0 +1,272 @@
+import SwiftUI
+
+struct PlannerView: View {
+    @ObservedObject var store: PlannerStore
+    @State private var draftTitle = ""
+    @State private var draftDuration = 30
+    @State private var draftKind = TaskKind.focus
+    @FocusState private var newTaskFocused: Bool
+    @State private var editor: DayTask?
+    @State private var showingCalendar = false
+    @StateObject private var drag = TaskDragState()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            HStack(spacing: 0) {
+                taskList.frame(width: 330)
+                Divider()
+                DayTimeline(store: store, drag: drag, edit: { editor = $0 })
+            }
+        }
+        .coordinateSpace(name: "planner")
+        .onPreferenceChange(TaskDragFramesKey.self) { drag.updateFrames($0, store: store) }
+        .overlay(alignment: .topLeading) { TaskDragPreview(drag: drag).allowsHitTesting(false) }
+        .onExitCommand { drag.reset() }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .toolbar {
+            ToolbarItem {
+                Button("이전 날", systemImage: "chevron.left") { store.stepDay(-1) }
+                    .labelStyle(.iconOnly).help("이전 날")
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            ToolbarItem {
+                Button { store.selectedDate = Calendar.current.startOfDay(for: .now) } label: {
+                    Text("오늘").frame(minWidth: 36)
+                }
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            ToolbarItem {
+                Button("다음 날", systemImage: "chevron.right") { store.stepDay(1) }
+                    .labelStyle(.iconOnly).help("다음 날")
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            ToolbarItem {
+                Button { showingCalendar.toggle() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "calendar")
+                        Text(store.selectedDate.formatted(.dateTime.locale(Locale(identifier: "ko_KR"))
+                            .year().month(.twoDigits).day(.twoDigits)))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .help("날짜 선택")
+                .accessibilityLabel("날짜 선택")
+                .accessibilityValue(store.selectedDate.formatted(date: .complete, time: .omitted))
+                .popover(isPresented: $showingCalendar, arrowEdge: .bottom) {
+                    CalendarPicker(selection: $store.selectedDate)
+                        .fixedSize().padding(12)
+                }
+            }
+        }
+        .defaultFocus($newTaskFocused, true)
+        .onAppear(perform: focusNewTask)
+        .onChange(of: store.selectedDate) { showingCalendar = false; drag.reset(); focusNewTask() }
+        .onChange(of: editor != nil) { if editor != nil { newTaskFocused = false } }
+        .onChange(of: showingCalendar) {
+            if showingCalendar { newTaskFocused = false }
+            else { focusNewTask() }
+        }
+        .onChange(of: store.message) {
+            if store.message != nil { newTaskFocused = false }
+            else { focusNewTask() }
+        }
+        .onChange(of: draftDuration) { focusNewTask() }
+        .onChange(of: draftKind) { focusNewTask() }
+        .onChange(of: drag.session?.id) { if drag.session == nil { focusNewTask() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focusNewTask() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in focusNewTask() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if let window = notification.object as? NSWindow, window === NSApp.mainWindow { focusNewTask() }
+        }
+        .sheet(item: $editor, onDismiss: focusNewTask) { task in TaskEditor(store: store, original: task) }
+        .alert("계획을 확인해 주세요", isPresented: Binding(
+            get: { store.message != nil }, set: { if !$0 { store.message = nil } }
+        )) {
+            Button("확인", role: .cancel) { store.message = nil }
+        } message: { Text(store.message ?? "") }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(Calendar.current.isDateInToday(store.selectedDate) ? "TODAY" : "DAILY PLAN")
+                    .font(.system(size: 10, weight: .semibold)).tracking(2.5).foregroundStyle(.secondary)
+                Text(store.selectedDate.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).month(.wide).day().weekday(.wide)))
+                    .font(.system(size: 27, weight: .semibold))
+            }
+            Spacer()
+            HStack(spacing: 28) {
+                summary(value: "\(store.completed)/\(store.tasks.count)", caption: "완료")
+                summary(value: durationLabel(store.scheduledMinutes), caption: "배치한 시간")
+                if !store.tasks.isEmpty {
+                    ZStack {
+                        Circle().stroke(.quaternary, lineWidth: 4)
+                        Circle().trim(from: 0, to: Double(store.completed) / Double(store.tasks.count))
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                    }.frame(width: 38, height: 38)
+                }
+            }
+        }
+        .padding(.horizontal, 28).padding(.vertical, 23)
+    }
+
+    private func summary(value: String, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.system(size: 18, weight: .medium)).monospacedDigit()
+            Text(caption).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+
+    private var taskList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("할 일").font(.headline)
+                Spacer()
+                Text("\(store.tasks.count)").foregroundStyle(.tertiary).monospacedDigit()
+            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 16)
+
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").foregroundStyle(.secondary)
+                    TextField("오늘 무엇을 할까요?", text: $draftTitle)
+                        .textFieldStyle(.plain).onSubmit(addTask)
+                        .focused($newTaskFocused)
+                        .accessibilityLabel("새 할 일 이름")
+                }
+                HStack(spacing: 8) {
+                    Picker("분류", selection: $draftKind) {
+                        ForEach(TaskKind.allCases) { kind in
+                            HStack(spacing: 6) {
+                                Image(systemName: "tag")
+                                    .font(.system(size: 10)).foregroundStyle(kind.color)
+                                    .frame(width: 11).accessibilityHidden(true)
+                                Text(kind.title)
+                            }.tag(kind)
+                        }
+                    }
+                    .labelsHidden().frame(width: 90)
+                    .accessibilityLabel("새 할 일 분류")
+                    .help("분류 선택")
+                    Picker("소요 시간", selection: $draftDuration) {
+                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { duration in
+                            HStack(spacing: 6) {
+                                Image(systemName: "clock")
+                                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                                    .frame(width: 11).accessibilityHidden(true)
+                                Text(durationLabel(duration))
+                            }.tag(duration)
+                        }
+                    }.labelsHidden().frame(width: 110).help("소요 시간 선택")
+                    Spacer(minLength: 0)
+                    Button("추가", action: addTask)
+                        .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.controlSize(.small)
+            }
+            .padding(12)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
+            .padding(.horizontal, 18).padding(.bottom, 18)
+
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if store.tasks.isEmpty { emptyList }
+                        else {
+                            taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsReturns: true)
+                                .taskDragRegion(.unscheduled)
+                            if !store.scheduled.isEmpty { taskSection("시간이 정해진 일", tasks: store.scheduled) }
+                            let done = store.tasks.filter(\.isComplete)
+                            if !done.isEmpty { taskSection("완료", tasks: done) }
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 20)
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
+                }
+                .taskDragRegion(.listViewport)
+            }
+            Divider()
+            Label("할 일을 오른쪽 시간에 끌어 놓으세요", systemImage: "hand.draw")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.horizontal, 20).padding(.vertical, 15)
+        }
+        .background(.background.opacity(0.4))
+    }
+
+    private var emptyList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "checklist").font(.system(size: 27, weight: .light)).foregroundStyle(.secondary)
+            Text("하루의 시작은\n작은 할 일 하나부터.").font(.system(size: 18, weight: .medium)).lineSpacing(4)
+            Text("할 일을 적고, 하루 중 어울리는 시간에 놓아 보세요.")
+                .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(4)
+            Button("예시로 둘러보기") { store.addExamples() }.controlSize(.small)
+        }.padding(.horizontal, 6).padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func taskSection(_ title: String, tasks: [DayTask], emptyHint: String? = nil, acceptsReturns: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: TaskListLayout.rowSpacing) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(tasks.count)").monospacedDigit()
+            }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 5)
+            if tasks.isEmpty, let emptyHint {
+                Text(emptyHint).font(.system(size: 11)).foregroundStyle(.tertiary).padding(6)
+            }
+            ForEach(tasks) { task in
+                TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+            }
+            if acceptsReturns && drag.hoveringUnscheduled, let task = returningTask {
+                UnscheduledDropCard(task: task, targeted: drag.returningToList)
+                    .taskDragRegion(.returnCard)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var returningTask: DayTask? {
+        store.tasks.first { $0.id == drag.taskID && $0.startMinute != nil && !$0.isComplete }
+    }
+
+    private func addTask() {
+        guard !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if store.upsert(DayTask(title: draftTitle, duration: draftDuration, kind: draftKind)) {
+            draftTitle = ""
+            focusNewTask()
+        }
+    }
+
+    private func focusNewTask() {
+        // Wait for native sheets and menus to finish returning their first responder.
+        Task { @MainActor in
+            guard editor == nil, !showingCalendar, store.message == nil, drag.session == nil else { return }
+            newTaskFocused = true
+        }
+    }
+}
+
+private struct TaskRow: View {
+    let task: DayTask
+    let store: PlannerStore
+    @ObservedObject var drag: TaskDragState
+    let edit: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        TaskRowCard(task: task, hovering: hovering, toggle: { store.toggle(task) }, edit: edit)
+            .onHover { hovering = $0 }
+            .contextMenu {
+                Button("수정…", action: edit)
+                Button(task.isComplete ? "완료 취소" : "완료") { store.toggle(task) }
+                if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
+                Divider()
+                Button("삭제", role: .destructive) { store.remove(task) }
+            }
+            .modifier(TaskDragSource(task: task, store: store, drag: drag, appearance: .list(hovering: hovering)))
+    }
+}

@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+@testable import Vertigo
+
+struct PlanTests {
+    @Test func overlapRejectsAndAdjacentBlocksAreAllowed() throws {
+        let first = DayTask(title: "집중", duration: 60, startMinute: 540)
+        let adjacent = DayTask(title: "다음 일", duration: 30, startMinute: 600)
+        try DayPlan.validate(adjacent, among: [first])
+        let overlapping = DayTask(title: "겹치는 일", duration: 30, startMinute: 585)
+        #expect(throws: PlanError.overlap("집중")) { try DayPlan.validate(overlapping, among: [first]) }
+        let enclosing = DayTask(title: "긴 일", duration: 120, startMinute: 510)
+        #expect(throws: PlanError.overlap("집중")) { try DayPlan.validate(enclosing, among: [first]) }
+    }
+
+    @Test func movingIgnoresItsOwnPreviousPosition() throws {
+        let original = DayTask(title: "집중", duration: 60, startMinute: 540)
+        var moved = original
+        moved.startMinute = 555
+        try DayPlan.validate(moved, among: [original])
+    }
+
+    @Test func placementPreviewSnapsAndKeepsWholeDurationInsideDay() {
+        let task = DayTask(title: "집중", duration: 90)
+        #expect(DayPlan.placement(task, near: 548, among: []).task.startMinute == 555)
+        let midnight = DayPlan.placement(task, near: -30, among: [])
+        #expect(midnight.task.startMinute == 0)
+        #expect(midnight.isValid)
+        let late = DayPlan.placement(task, near: 1440, among: [])
+        #expect(late.task.startMinute == 1350)
+        #expect(late.task.endMinute == 1440)
+        #expect(late.isValid)
+    }
+
+    @Test func placementPreviewAndSavedValidationAgreeOnConflicts() throws {
+        let first = DayTask(title: "기존 일정", duration: 60, startMinute: 540)
+        let task = DayTask(title: "옮길 일", duration: 30)
+        let blocked = DayPlan.placement(task, near: 550, among: [first])
+        #expect(!blocked.isValid)
+        #expect(throws: PlanError.overlap("기존 일정")) { try DayPlan.validate(blocked.task, among: [first]) }
+        let adjacent = DayPlan.placement(task, near: 600, among: [first])
+        #expect(adjacent.isValid)
+        try DayPlan.validate(adjacent.task, among: [first])
+        #expect(DayPlan.placement(first, near: 555, among: [first]).isValid)
+    }
+
+    @Test func movingBlockKeepsTheGrabbedPointUnderThePointer() {
+        let task = DayTask(title: "배치된 일", duration: 90, startMinute: 540)
+        let unchanged = DayPlan.placement(task, near: 585, grabOffset: 45, among: [task])
+        #expect(unchanged.task.startMinute == 540)
+        let moved = DayPlan.placement(task, near: 645, grabOffset: 45, among: [task])
+        #expect(moved.task.startMinute == 600)
+        #expect(moved.task.duration == 90)
+        #expect(moved.isValid)
+    }
+
+    @Test func dayEdgesAndQuarterHourBoundaries() throws {
+        try DayPlan.validate(DayTask(title: "자정", duration: 15, startMinute: 0), among: [])
+        try DayPlan.validate(DayTask(title: "마지막", duration: 15, startMinute: 1425), among: [])
+        for start in [-15, 1, 1440] {
+            #expect(throws: PlanError.outsideDay) {
+                try DayPlan.validate(DayTask(title: "범위 밖", duration: 15, startMinute: start), among: [])
+            }
+        }
+        #expect(DayPlan.snapped(547) == 540)
+        #expect(DayPlan.snapped(548) == 555)
+        #expect(throws: PlanError.invalidTitle) { try DayPlan.validate(DayTask(title: "  \n"), among: []) }
+        #expect(throws: PlanError.invalidDuration) { try DayPlan.validate(DayTask(title: "일", duration: 10), among: []) }
+    }
+
+    @Test func dayKeyUsesLocalCalendarAcrossMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        let before = ISO8601DateFormatter().date(from: "2026-11-11T14:59:00Z")!
+        let after = ISO8601DateFormatter().date(from: "2026-11-11T15:00:00Z")!
+        #expect(DayPlan.dayKey(before, calendar: calendar) == "2026-11-11")
+        #expect(DayPlan.dayKey(after, calendar: calendar) == "2026-11-12")
+        #expect(DayPlan.minute(after, calendar: calendar) == 0)
+    }
+
+    @Test func persistenceRoundTripsDaysAndDoesNotSilentlyDiscardCorruption() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
+        #expect(try repository.load() == PlannerData())
+        let data = PlannerData(days: [
+            "2026-11-11": [DayTask(title: "계획", duration: 45, kind: .work, isComplete: true, startMinute: 600)],
+            "2026-11-12": [DayTask(title: "다음 날")],
+        ])
+        try repository.save(data)
+        #expect(try repository.load() == data)
+        try Data("broken".utf8).write(to: repository.url)
+        #expect(throws: (any Error).self) { try repository.load() }
+    }
+
+    @Test @MainActor func scheduleFailureKeepsSavedPlanAndDatesStaySeparate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
+        let store = PlannerStore(repository: repository)
+        let task = DayTask(title: "첫 일", duration: 60, startMinute: 540)
+        #expect(store.upsert(task))
+        let other = DayTask(title: "다른 일", duration: 30)
+        #expect(store.upsert(other))
+        #expect(!store.schedule(other.id, at: 555))
+        #expect(store.tasks.last?.startMinute == nil)
+        #expect(store.schedule(other.id, at: 600))
+        #expect(store.schedule(other.id, at: nil))
+        store.toggle(task)
+        #expect(store.completed == 1)
+        store.stepDay(1)
+        #expect(store.tasks.isEmpty)
+        store.stepDay(-1)
+        #expect(store.tasks.count == 2)
+        #expect(try repository.load() == store.data)
+    }
+
+    @Test @MainActor func failedLoadNeverOverwritesOriginalFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("plans.json")
+        let broken = Data("broken".utf8)
+        try broken.write(to: url)
+        let store = PlannerStore(repository: PlanRepository(url: url))
+        #expect(store.message != nil)
+        #expect(!store.upsert(DayTask(title: "새 일")))
+        #expect(try Data(contentsOf: url) == broken)
+    }
+
+    @Test @MainActor func returningScheduledTaskMatchesTheReturnCardPositionAndPersists() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let repository = PlanRepository(url: folder.appendingPathComponent("plans.json"))
+        let store = PlannerStore(repository: repository)
+        let returning = DayTask(title: "되돌릴 일", duration: 45, kind: .work, startMinute: 540)
+        let first = DayTask(title: "미배치 1")
+        let remaining = DayTask(title: "유지할 일정", duration: 60, startMinute: 660)
+        let second = DayTask(title: "미배치 2")
+        let completed = DayTask(title: "완료한 일정", isComplete: true, startMinute: 780)
+        for task in [returning, first, remaining, second, completed] { #expect(store.upsert(task)) }
+        #expect(store.returnToUnscheduled(returning.id))
+        #expect(store.unscheduled.map(\.id) == [first.id, second.id, returning.id])
+        #expect(store.tasks.count == 5)
+        #expect(store.unscheduled.last?.duration == 45)
+        #expect(store.unscheduled.last?.kind == .work)
+        #expect(store.scheduled.map(\.id) == [remaining.id])
+        #expect(store.tasks.first { $0.id == completed.id } == completed)
+        #expect(!store.returnToUnscheduled(completed.id))
+        #expect(!store.returnToUnscheduled(returning.id))
+        #expect(try repository.load() == store.data)
+    }
+}

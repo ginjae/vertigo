@@ -1,0 +1,127 @@
+import Foundation
+
+enum TaskKind: String, Codable, CaseIterable, Identifiable {
+    case focus, work, life
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .focus: "집중"
+        case .work: "업무"
+        case .life: "일상"
+        }
+    }
+}
+
+struct DayTask: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var duration: Int = 30
+    var kind: TaskKind = .focus
+    var isComplete = false
+    var startMinute: Int?
+
+    var endMinute: Int? { startMinute.map { $0 + duration } }
+    var timeLabel: String {
+        guard let startMinute, let endMinute else { return "아직 배치하지 않음" }
+        return "\(clockLabel(startMinute))–\(clockLabel(endMinute))"
+    }
+}
+
+struct PlannerData: Codable, Equatable {
+    var version = 1
+    var days: [String: [DayTask]] = [:]
+}
+
+struct TaskPlacement: Equatable {
+    let task: DayTask
+    let issue: String?
+    var isValid: Bool { issue == nil }
+}
+
+enum PlanError: LocalizedError, Equatable {
+    case invalidTitle, invalidDuration, outsideDay, overlap(String), missingTask
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidTitle: "할 일의 이름을 입력해 주세요."
+        case .invalidDuration: "소요 시간은 15분부터 12시간까지, 15분 단위로 설정해 주세요."
+        case .outsideDay: "시간 블록은 00:00부터 24:00 사이에 배치해 주세요."
+        case .overlap(let title): "‘\(title)’ 일정과 시간이 겹칩니다. 다른 시간에 놓아 주세요."
+        case .missingTask: "이 날짜에서 할 일을 찾을 수 없습니다."
+        }
+    }
+}
+
+enum DayPlan {
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    /// Civil-clock minutes keep the grid at 00:00–24:00 even across DST changes.
+    static func minute(_ date: Date, calendar: Calendar = .current) -> Int {
+        calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+    }
+
+    static func snapped(_ minute: Double) -> Int { Int((minute / 15).rounded()) * 15 }
+
+    /// Preview and drop share one snapped, day-bounded proposal.
+    static func placement(_ task: DayTask, near minute: Double, grabOffset: Double = 0, among tasks: [DayTask]) -> TaskPlacement {
+        var proposed = task
+        proposed.startMinute = min(max(0, 1440 - task.duration), max(0, snapped(minute - grabOffset)))
+        do {
+            try validate(proposed, among: tasks)
+            return TaskPlacement(task: proposed, issue: nil)
+        } catch {
+            return TaskPlacement(task: proposed, issue: error.localizedDescription)
+        }
+    }
+
+    static func validate(_ task: DayTask, among tasks: [DayTask]) throws {
+        guard !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PlanError.invalidTitle
+        }
+        guard (15...720).contains(task.duration), task.duration.isMultiple(of: 15) else {
+            throw PlanError.invalidDuration
+        }
+        guard let start = task.startMinute else { return }
+        let end = start + task.duration
+        guard start >= 0, end <= 1440, start.isMultiple(of: 15) else { throw PlanError.outsideDay }
+        if let conflict = tasks.first(where: { other in
+            guard other.id != task.id, let otherStart = other.startMinute else { return false }
+            return start < otherStart + other.duration && end > otherStart
+        }) { throw PlanError.overlap(conflict.title) }
+    }
+}
+
+func clockLabel(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60, minute % 60) }
+
+func durationLabel(_ minute: Int) -> String {
+    if minute < 60 { return "\(minute)분" }
+    return minute.isMultiple(of: 60) ? "\(minute / 60)시간" : "\(minute / 60)시간 \(minute % 60)분"
+}
+
+struct PlanRepository {
+    let url: URL
+
+    static var standard: Self {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return Self(url: base.appendingPathComponent("Vertigo/plans.json"))
+    }
+
+    func load() throws -> PlannerData {
+        guard FileManager.default.fileExists(atPath: url.path) else { return PlannerData() }
+        let data = try JSONDecoder().decode(PlannerData.self, from: Data(contentsOf: url))
+        guard data.version == 1 else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "지원하지 않는 계획 파일 버전입니다."])
+        }
+        return data
+    }
+
+    func save(_ data: PlannerData) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(data).write(to: url, options: .atomic)
+    }
+}

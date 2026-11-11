@@ -1,0 +1,243 @@
+import SwiftUI
+
+enum TaskDragRegion: Hashable {
+    case timeline, timelineViewport, unscheduled, returnCard, listViewport
+}
+
+enum TaskListLayout {
+    static let rowSpacing: CGFloat = 7
+    static let returnCardHeight: CGFloat = 64
+}
+
+struct TaskDragFramesKey: PreferenceKey {
+    static var defaultValue: [TaskDragRegion: CGRect] { [:] }
+    static func reduce(value: inout [TaskDragRegion: CGRect], nextValue: () -> [TaskDragRegion: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+extension View {
+    func taskDragRegion(_ region: TaskDragRegion) -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: TaskDragFramesKey.self,
+                                       value: [region: proxy.frame(in: .named("planner"))])
+            }
+        }
+    }
+}
+
+struct TaskDragSession {
+    let id = UUID()
+    let task: DayTask
+    let dayKey: String
+    let sourceFrame: CGRect
+    let startPoint: CGPoint
+    let grabOffset: Double
+    let appearance: TaskCardAppearance
+}
+
+@MainActor
+final class TaskDragState: ObservableObject {
+    @Published private(set) var session: TaskDragSession?
+    @Published private(set) var location: CGPoint?
+    @Published private(set) var placement: TaskPlacement?
+    @Published private(set) var returningToList = false
+    @Published private(set) var hoveringUnscheduled = false
+    private(set) var frames: [TaskDragRegion: CGRect] = [:]
+    let pointsPerMinute: CGFloat = 80.0 / 60
+
+    var taskID: UUID? { session?.task.id }
+    var previewFrame: CGRect? {
+        guard let session, let location else { return nil }
+        // Freeze the original frame even when revealing the return card reflows the list.
+        return session.sourceFrame.offsetBy(dx: location.x - session.startPoint.x,
+                                            dy: location.y - session.startPoint.y)
+    }
+
+    @discardableResult
+    func begin(_ task: DayTask, dayKey: String, sourceFrame: CGRect, at point: CGPoint,
+               appearance: TaskCardAppearance = .list(hovering: false)) -> UUID? {
+        guard !task.isComplete else { return nil }
+        reset()
+        let offset = appearance.isTimeBlock ? min(Double(task.duration), max(0, (point.y - sourceFrame.minY) / pointsPerMinute)) : 0
+        let next = TaskDragSession(task: task, dayKey: dayKey, sourceFrame: sourceFrame,
+                                   startPoint: point, grabOffset: offset, appearance: appearance)
+        session = next
+        location = point
+        return next.id
+    }
+
+    func updateFrames(_ next: [TaskDragRegion: CGRect], store: PlannerStore) {
+        guard frames != next else { return }
+        frames = next
+        if let location { move(to: location, store: store) }
+    }
+
+    func move(to point: CGPoint, store: PlannerStore) {
+        guard let session else { return }
+        if location != point { location = point }
+        guard session.dayKey == DayPlan.dayKey(store.selectedDate),
+              let task = store.tasks.first(where: { $0.id == session.task.id }) else {
+            setTargets(placement: nil, hovering: false, returning: false)
+            return
+        }
+        guard !task.isComplete else {
+            cancel(session.id)
+            return
+        }
+
+        if let timeline = frames[.timeline],
+           frames[.timelineViewport]?.contains(point) == true,
+           point.x >= timeline.minX + 66, point.x <= timeline.maxX - 24,
+           point.y >= timeline.minY, point.y <= timeline.maxY {
+            let proposed = DayPlan.placement(task, near: (point.y - timeline.minY) / pointsPerMinute,
+                                            grabOffset: session.grabOffset, among: store.tasks)
+            setTargets(placement: proposed, hovering: false, returning: false)
+            return
+        }
+
+        var region = frames[.unscheduled] ?? .zero
+        if let card = frames[.returnCard] {
+            region = region.union(card)
+        } else if !region.isEmpty {
+            // Reveal the card from its future location without reserving any layout space.
+            let expectedCard = CGRect(x: region.minX, y: region.maxY + TaskListLayout.rowSpacing,
+                                      width: region.width, height: TaskListLayout.returnCardHeight)
+            region = region.union(expectedCard)
+        }
+        let hovering = task.startMinute != nil && !task.isComplete &&
+            frames[.listViewport]?.contains(point) == true && region.contains(point)
+        let returning = hovering && Self.contains(point, in: frames[.returnCard] ?? .zero)
+        setTargets(placement: nil, hovering: hovering, returning: returning)
+    }
+
+    @discardableResult
+    func end(_ sessionID: UUID, at point: CGPoint, store: PlannerStore) -> Bool {
+        guard let session, session.id == sessionID else { return false }
+        defer { cancel(sessionID) }
+        move(to: point, store: store)
+        if returningToList { return store.returnToUnscheduled(session.task.id) }
+        if let placement, placement.isValid {
+            return store.schedule(session.task.id, at: placement.task.startMinute)
+        }
+        return false
+    }
+
+    func cancel(_ sessionID: UUID) {
+        if session?.id == sessionID { reset() }
+    }
+
+    func reset() {
+        session = nil
+        location = nil
+        frames.removeValue(forKey: .returnCard)
+        setTargets(placement: nil, hovering: false, returning: false)
+    }
+
+    static func contains(_ point: CGPoint, in frame: CGRect) -> Bool {
+        guard !frame.isEmpty else { return false }
+        return RoundedRectangle(cornerRadius: 8).path(in: frame).contains(point)
+    }
+
+    private func setTargets(placement next: TaskPlacement?, hovering: Bool, returning: Bool) {
+        if placement != next { placement = next }
+        if hoveringUnscheduled != hovering { hoveringUnscheduled = hovering }
+        if returningToList != returning { returningToList = returning }
+    }
+}
+
+struct TaskDragSource: ViewModifier {
+    let task: DayTask
+    let store: PlannerStore
+    @ObservedObject var drag: TaskDragState
+    let appearance: TaskCardAppearance
+    @State private var sourceFrame = CGRect.zero
+    @State private var sessionID: UUID?
+
+    func body(content: Content) -> some View {
+        if task.isComplete {
+            content
+        } else {
+            draggable(content)
+        }
+    }
+
+    private func draggable(_ content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planner")) } action: { sourceFrame = $0 }
+            .highPriorityGesture(
+                // A local gesture owns the entire interaction, including its synchronous end.
+                DragGesture(minimumDistance: 4, coordinateSpace: .named("planner"))
+                    .onChanged { value in
+                        if sessionID == nil {
+                            sessionID = drag.begin(task, dayKey: DayPlan.dayKey(store.selectedDate),
+                                                   sourceFrame: sourceFrame, at: value.startLocation,
+                                                   appearance: appearance)
+                        }
+                        guard drag.session?.id == sessionID else { return }
+                        drag.move(to: value.location, store: store)
+                    }
+                    .onEnded { value in
+                        if let sessionID { drag.end(sessionID, at: value.location, store: store) }
+                        sessionID = nil
+                    }
+            )
+            .opacity(drag.taskID == task.id ? 0.35 : 1)
+            .onDisappear {
+                if let sessionID { drag.cancel(sessionID) }
+                sessionID = nil
+            }
+    }
+}
+
+struct TaskDragPreview: View {
+    @ObservedObject var drag: TaskDragState
+
+    var body: some View {
+        // The snapped timeline card becomes the drag preview while over a time slot.
+        if drag.placement == nil, let session = drag.session, let frame = drag.previewFrame {
+            Group {
+                switch session.appearance {
+                case .list(let hovering):
+                    TaskRowCard(task: session.task, hovering: hovering)
+                case .timeline(let hovering, let pointsPerMinute):
+                    TimelineTaskCard(task: session.task, hovering: hovering, pointsPerMinute: pointsPerMinute)
+                }
+            }
+            .frame(width: frame.width, height: frame.height)
+            .shadow(color: .black.opacity(0.16), radius: 7, y: 3)
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct UnscheduledDropCard: View {
+    let task: DayTask
+    let targeted: Bool
+    private var color: Color { task.kind.color }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.uturn.backward.circle").font(.system(size: 20, weight: .light))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(task.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(targeted ? "놓으면 시간 배치 해제 · \(durationLabel(task.duration))" : "점선 안에 놓아 시간 배치 해제")
+                    .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(targeted ? color : .secondary)
+        .padding(.horizontal, 12).frame(height: TaskListLayout.returnCardHeight)
+        .background(color.opacity(targeted ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(color.opacity(targeted ? 0.75 : 0.25),
+                              style: StrokeStyle(lineWidth: targeted ? 1.5 : 1, dash: [5, 3]))
+        }
+        .accessibilityLabel("배치할 일로 되돌리기: \(task.title)")
+    }
+}

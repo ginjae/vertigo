@@ -1,0 +1,190 @@
+import SwiftUI
+
+struct DayTimeline: View {
+    @ObservedObject var store: PlannerStore
+    @ObservedObject var drag: TaskDragState
+    let edit: (DayTask) -> Void
+    private let hourHeight: CGFloat = 80
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            VStack(spacing: 0) {
+                HStack {
+                    Text("타임라인").font(.headline)
+                    Spacer()
+                    ForEach(TaskKind.allCases) { kind in
+                        HStack(spacing: 5) {
+                            Circle().fill(kind.color).frame(width: 6, height: 6)
+                            Text(kind.title).font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
+                }.padding(.horizontal, 24).padding(.vertical, 20)
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        GeometryReader { geometry in
+                            ZStack(alignment: .topLeading) {
+                                grid
+                                    .onTapGesture(count: 2, coordinateSpace: .local) { location in
+                                        let minute = min(1425, max(0, DayPlan.snapped(location.y / hourHeight * 60)))
+                                        edit(DayTask(title: "", startMinute: minute))
+                                    }
+                                if store.tasks.isEmpty && drag.placement == nil {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("오늘의 시간을 만들어 보세요").font(.system(size: 13, weight: .medium))
+                                        Text("할 일을 끌어 놓거나 빈 시간을 더블클릭하세요.")
+                                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }
+                                    .padding(16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                                    .padding(.leading, 66).padding(.trailing, 24)
+                                    .offset(y: hourHeight * 9 + 10)
+                                    .allowsHitTesting(false)
+                                }
+                                ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
+                                    TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: hourHeight / 60,
+                                                  toggle: { store.toggle(task) }, edit: { edit(task) },
+                                                  unschedule: { store.schedule(task.id, at: nil) })
+                                        .frame(width: max(1, geometry.size.width - 90))
+                                        .offset(x: 66, y: CGFloat(task.startMinute!) / 60 * hourHeight)
+                                        .zIndex(drag.taskID == task.id ? 2 : 0)
+                                }
+                                if let placement = drag.placement {
+                                    PlacementPreview(placement: placement, pointsPerMinute: hourHeight / 60)
+                                        .frame(width: max(1, geometry.size.width - 90),
+                                               height: CGFloat(placement.task.duration) / 60 * hourHeight - 3)
+                                        .offset(x: 66, y: CGFloat(placement.task.startMinute!) / 60 * hourHeight)
+                                        .allowsHitTesting(false)
+                                        .zIndex(3)
+                                }
+                                if Calendar.current.isDateInToday(store.selectedDate) {
+                                    nowLine(context.date, width: geometry.size.width)
+                                }
+                            }
+                            .frame(height: hourHeight * 24)
+                            .taskDragRegion(.timeline)
+                        }
+                        .frame(height: hourHeight * 24)
+                        .padding(.top, 12).padding(.bottom, 24)
+                    }
+                    .taskDragRegion(.timelineViewport)
+                    .onAppear { scrollToStart(proxy, now: context.date) }
+                    .onChange(of: store.selectedDate) {
+                        scrollToStart(proxy, now: context.date)
+                    }
+                }
+                Divider()
+                HStack {
+                    if let placement = drag.placement {
+                        Text(placement.isValid ? "\(placement.task.timeLabel) · 놓아서 배치" : "다른 일정과 시간이 겹칩니다")
+                            .foregroundStyle(placement.isValid ? Color.accentColor : .red)
+                    } else {
+                        Text("드래그하여 이동 · 더블클릭하여 수정")
+                    }
+                    Spacer()
+                    Text("00:00–24:00").monospacedDigit()
+                }.font(.system(size: 10)).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 24).padding(.vertical, 15)
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            .onChange(of: context.date, initial: true) { store.tick(context.date) }
+        }
+    }
+
+    private var grid: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<24) { hour in
+                HStack(alignment: .top, spacing: 14) {
+                    Text(clockLabel(hour * 60))
+                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
+                        .frame(width: 42, alignment: .trailing)
+                    GeometryReader { proxy in
+                        Path { path in
+                            path.move(to: .zero)
+                            path.addLine(to: CGPoint(x: proxy.size.width, y: 0))
+                        }.stroke(.quaternary, lineWidth: 1)
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: hourHeight / 2))
+                            path.addLine(to: CGPoint(x: proxy.size.width, y: hourHeight / 2))
+                        }.stroke(.quaternary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    }
+                }
+                .padding(.leading, 10).padding(.trailing, 24)
+                .frame(height: hourHeight).id(hour)
+            }
+        }
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottomLeading) {
+            Text("24:00").font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
+                .frame(width: 52, alignment: .trailing).offset(y: 6)
+        }
+    }
+
+    private func nowLine(_ now: Date, width: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            Text(clockLabel(DayPlan.minute(now)))
+                .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(Color.red).frame(width: 48, alignment: .trailing)
+            HStack(spacing: 0) {
+                Circle().fill(.red).frame(width: 5, height: 5)
+                Rectangle().fill(.red.opacity(0.7)).frame(height: 1)
+            }
+        }
+        .frame(width: width - 24, height: 12)
+        .offset(x: 4, y: CGFloat(DayPlan.minute(now)) / 60 * hourHeight - 6)
+        .allowsHitTesting(false)
+    }
+
+    private func scrollToStart(_ proxy: ScrollViewProxy, now: Date) {
+        let hour = Calendar.current.isDateInToday(store.selectedDate) ? min(20, max(6, DayPlan.minute(now) / 60 - 1)) : 8
+        proxy.scrollTo(hour, anchor: .top)
+    }
+}
+
+private struct PlacementPreview: View {
+    let placement: TaskPlacement
+    let pointsPerMinute: CGFloat
+    private var color: Color { placement.isValid ? placement.task.kind.color : .red }
+
+    var body: some View {
+        TimelineTaskCard(task: placement.task, hovering: true, pointsPerMinute: pointsPerMinute,
+                         tint: color, showsCompactTime: true)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(color.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+            }
+            .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+            .accessibilityLabel("배치 미리보기: \(placement.task.title), \(placement.task.timeLabel), \(placement.issue ?? "배치 가능")")
+    }
+}
+
+private struct TimelineBlock: View {
+    let task: DayTask
+    let store: PlannerStore
+    @ObservedObject var drag: TaskDragState
+    let pointsPerMinute: CGFloat
+    let toggle: () -> Void
+    let edit: () -> Void
+    let unschedule: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        TimelineTaskCard(task: task, hovering: hovering, pointsPerMinute: pointsPerMinute, toggle: toggle)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(count: 2, perform: edit)
+        .contextMenu {
+            Button("수정…", action: edit)
+            Button(task.isComplete ? "완료 취소" : "완료", action: toggle)
+            Button("시간 배치 해제", action: unschedule)
+        }
+        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동하거나 더블클릭하여 수정"))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(task.title), \(task.timeLabel)")
+        .modifier(TaskDragSource(task: task, store: store, drag: drag,
+                                 appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
+    }
+}
