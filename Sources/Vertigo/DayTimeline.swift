@@ -87,6 +87,7 @@ struct DayTimeline: View {
                         .frame(height: hourHeight * 24)
                         .padding(.top, 12).padding(.bottom, 24)
                     }
+                    .modifier(TimelineAutoScroll(direction: drag.autoScroll))
                     .taskDragRegion(.timelineViewport)
                     .onAppear { scrollToStart(proxy, now: context.date) }
                     .onChange(of: store.selectedDate) { scrollToStart(proxy, now: context.date) }
@@ -211,6 +212,55 @@ struct DayTimeline: View {
     private func scrollToStart(_ proxy: ScrollViewProxy, now: Date) {
         let hour = Calendar.current.isDateInToday(store.selectedDate) ? min(20, max(6, DayPlan.minute(now) / 60 - 1)) : 8
         proxy.scrollTo(hour, anchor: .top)
+    }
+}
+
+/// Scrolls the timeline while a dragged task rests near its top or bottom edge.
+private struct TimelineAutoScroll: ViewModifier {
+    let direction: Int
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.modifier(Scroller(direction: direction))
+        } else {
+            content
+        }
+    }
+
+    @available(macOS 15, *)
+    private struct Scroller: ViewModifier {
+        let direction: Int
+        @State private var position = ScrollPosition()
+        @State private var metrics = Metrics()
+        private let pointsPerSecond: CGFloat = 480
+
+        @MainActor
+        final class Metrics {
+            var offset: CGFloat = 0
+            var limit: CGFloat = 0
+        }
+
+        func body(content: Content) -> some View {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: [CGFloat].self) { geometry in
+                    [geometry.contentOffset.y, max(0, geometry.contentSize.height - geometry.containerSize.height)]
+                } action: { _, next in
+                    metrics.offset = next[0]
+                    metrics.limit = next[1]
+                }
+                .task(id: direction) {
+                    guard direction != 0 else { return }
+                    while !Task.isCancelled {
+                        let next = min(metrics.limit, max(0, metrics.offset + CGFloat(direction) * pointsPerSecond / 60))
+                        if next != metrics.offset {
+                            metrics.offset = next
+                            position.scrollTo(y: next)
+                        }
+                        try? await Task.sleep(for: .milliseconds(16))
+                    }
+                }
+        }
     }
 }
 

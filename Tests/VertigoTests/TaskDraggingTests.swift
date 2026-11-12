@@ -295,6 +295,27 @@ struct TaskDraggingTests {
         }
     }
 
+    @Test func restingNearATimelineEdgeAsksItToScroll() throws {
+        try withStore { store, drag, _ in
+            let task = DayTask(title: "가장자리로 끌기")
+            #expect(store.upsert(task))
+            let token = try begin(task, store: store, drag: drag)
+            #expect(drag.autoScroll == 0)
+            for (y, direction) in [(210.0, -1), (450.0, 0), (690.0, 1), (243.0, -1), (245.0, 0)] {
+                drag.move(to: CGPoint(x: 600, y: y), store: store)
+                #expect(drag.autoScroll == direction)
+                #expect(drag.placement != nil)
+            }
+            drag.move(to: CGPoint(x: 600, y: 690), store: store)
+            // Leaving the timeline, or ending the drag, stops the scrolling.
+            drag.move(to: CGPoint(x: 100, y: 690), store: store)
+            #expect(drag.autoScroll == 0)
+            drag.move(to: CGPoint(x: 600, y: 690), store: store)
+            #expect(drag.end(token, at: CGPoint(x: 600, y: 690), store: store))
+            #expect(drag.autoScroll == 0)
+        }
+    }
+
     @Test func draggingAnUnplacedTaskPastAnotherRowReordersTheList() throws {
         try withStore { store, drag, repository in
             let tasks = ["첫째", "둘째", "셋째"].map { DayTask(title: $0) }

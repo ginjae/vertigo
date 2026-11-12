@@ -17,6 +17,8 @@ enum TimelineLayout {
     static let barWidth: CGFloat = 3
     static let cardSpacing: CGFloat = 8
     static let completionHit: CGFloat = 28
+    /// A drag resting this close to the top or bottom of the visible timeline scrolls it.
+    static let autoScrollZone: CGFloat = 44
 
     static func blockHeight(_ duration: Int, _ pointsPerMinute: CGFloat) -> CGFloat {
         CGFloat(duration) * pointsPerMinute - (pointsPerMinute * 60 >= 80 ? 3 : 2)
@@ -109,6 +111,8 @@ final class TaskDragState {
     private(set) var returningToList = false
     private(set) var hoveringUnscheduled = false
     private(set) var insertion: ListInsertion?
+    /// −1 scrolls the timeline up and 1 down while a drag rests near its edge.
+    private(set) var autoScroll = 0
     @ObservationIgnored private(set) var frames: [TaskDragRegion: CGRect] = [:]
     @ObservationIgnored private(set) var rowFrames: [UUID: CGRect] = [:]
     /// The timeline's current scale; the timeline keeps it in step with its zoom.
@@ -160,14 +164,16 @@ final class TaskDragState {
             return
         }
 
-        if let timeline = frames[.timeline],
-           frames[.timelineViewport]?.contains(point) == true,
+        if let timeline = frames[.timeline], let viewport = frames[.timelineViewport],
+           viewport.contains(point),
            point.x >= timeline.minX + TimelineLayout.leadingInset,
            point.x <= timeline.maxX - TimelineLayout.trailingInset,
            point.y >= timeline.minY, point.y <= timeline.maxY {
             let proposed = DayPlan.placement(task, near: (point.y - timeline.minY) / pointsPerMinute,
                                             grabOffset: session.grabOffset, among: store.tasks)
-            setTargets(placement: proposed)
+            let edge = point.y < viewport.minY + TimelineLayout.autoScrollZone ? -1
+                : point.y > viewport.maxY - TimelineLayout.autoScrollZone ? 1 : 0
+            setTargets(placement: proposed, autoScroll: edge)
             return
         }
 
@@ -235,11 +241,12 @@ final class TaskDragState {
     }
 
     private func setTargets(placement next: TaskPlacement? = nil, hovering: Bool = false, returning: Bool = false,
-                            insertion nextInsertion: ListInsertion? = nil) {
+                            insertion nextInsertion: ListInsertion? = nil, autoScroll edge: Int = 0) {
         if placement != next { placement = next }
         if hoveringUnscheduled != hovering { hoveringUnscheduled = hovering }
         if returningToList != returning { returningToList = returning }
         if insertion != nextInsertion { insertion = nextInsertion }
+        if autoScroll != edge { autoScroll = edge }
     }
 }
 
