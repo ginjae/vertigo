@@ -24,6 +24,91 @@ struct PlanningFlowTests {
         return manager
     }
 
+    @Test func movingToAnotherDayKeepsTheTimeOnlyWhereItIsFree() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            store.selectedDate = day(1)
+            let busy = DayTask(title: "내일 일정", duration: 60, startMinute: 600)
+            #expect(store.upsert(busy))
+            store.selectedDate = day(0)
+            let free = DayTask(title: "빈 시간으로", duration: 30, startMinute: 480)
+            let clash = DayTask(title: "겹치는 일", duration: 30, startMinute: 615)
+            let done = DayTask(title: "끝낸 일", isComplete: true)
+            for task in [free, clash, done] { #expect(store.upsert(task)) }
+
+            #expect(store.move(free.id, byDays: 1))
+            #expect(store.move(clash.id, to: day(1)))
+            #expect(!store.move(done.id, byDays: 1))
+            #expect(!store.move(free.id, byDays: 1))
+            #expect(!store.move(done.id, to: day(0)))
+            #expect(store.tasks == [done])
+
+            store.selectedDate = day(1)
+            #expect(store.tasks.map(\.id) == [busy.id, free.id, clash.id])
+            #expect(store.tasks[1].startMinute == 480)
+            #expect(store.tasks[2].startMinute == nil)
+            #expect(store.message == nil)
+            let saved = try repository.load()
+            #expect(saved == store.data)
+        }
+    }
+
+    @Test func movedTaskYieldsToTheOtherDaysRepeatingTasksAndStopsRepeating() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let today = try #require(DayPlan.weekday(for: key(0)))
+            let tomorrow = try #require(DayPlan.weekday(for: key(1)))
+            let lesson = FixedTask(title: "수업", duration: 60, startMinute: 600, weekdays: [tomorrow])
+            let walk = FixedTask(title: "산책", duration: 30, startMinute: 900, weekdays: [today])
+            #expect(store.upsertFixedTask(lesson))
+            #expect(store.upsertFixedTask(walk))
+            let task = DayTask(title: "수업과 겹칠 일", duration: 30, startMinute: 615)
+            #expect(store.upsert(task))
+            let repeating = try #require(store.tasks.first { $0.fixedTaskID == walk.id })
+
+            #expect(store.move(task.id, byDays: 1))
+            #expect(store.move(repeating.id, byDays: 1))
+            // Today's copy was moved, not skipped, so it does not come back.
+            #expect(store.tasks.isEmpty)
+            store.selectedDate = day(1)
+            #expect(store.tasks.map(\.title) == ["수업", "수업과 겹칠 일", "산책"])
+            #expect(store.tasks.map(\.startMinute) == [600, nil, 900])
+            #expect(store.tasks[0].fixedTaskID == lesson.id)
+            #expect(store.tasks[2].fixedTaskID == nil)
+            store.selectedDate = day(0)
+            #expect(store.tasks.isEmpty)
+            let saved = try repository.load()
+            #expect(saved == store.data)
+        }
+    }
+
+    @Test func carryOverBringsUnfinishedOneOffTasksFromTheLastWeek() throws {
+        try withRepository { repository in
+            let unfinished = DayTask(title: "못 끝낸 일", duration: 45, kind: .work, startMinute: 600)
+            let done = DayTask(title: "끝낸 일", isComplete: true, startMinute: 540)
+            let repeating = DayTask(title: "반복하는 일", startMinute: 720, fixedTaskID: UUID())
+            let earlier = DayTask(title: "그저께 일")
+            let old = DayTask(title: "오래된 일")
+            let existing = DayTask(title: "오늘 일")
+            try repository.save(PlannerData(days: [key(-1): [unfinished, done, repeating], key(-2): [earlier],
+                                                   key(-8): [old], key(0): [existing]], fixedTasks: []))
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            #expect(store.carryOverTasks.map(\.id) == [earlier.id, unfinished.id])
+
+            #expect(store.carryOverToToday())
+            #expect(store.unscheduled.map(\.id) == [existing.id, earlier.id, unfinished.id])
+            #expect(store.unscheduled.last?.duration == 45)
+            #expect(store.unscheduled.last?.kind == .work)
+            #expect(store.data.days[key(-1)] == [done, repeating])
+            #expect(store.data.days[key(-2)] == [])
+            #expect(store.data.days[key(-8)] == [old])
+            #expect(store.carryOverTasks.isEmpty)
+            #expect(!store.carryOverToToday())
+            let saved = try repository.load()
+            #expect(saved == store.data)
+        }
+    }
+
     @Test func undoAndRedoRestoreTheSavedPlanOneChangeAtATime() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
@@ -105,6 +190,37 @@ struct PlanningFlowTests {
             #expect(store.tasks.count == 2)
             let saved = try repository.load()
             #expect(saved == store.data)
+        }
+    }
+
+    @Test func undoCoversDayMovesCarryOverAndManagedLists() throws {
+        try withRepository { repository in
+            let leftover = DayTask(title: "어제 남은 일", startMinute: 600)
+            try repository.save(PlannerData(days: [key(-1): [leftover]], fixedTasks: []))
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let undo = undoManager(for: store)
+            let original = store.data
+
+            #expect(store.carryOverToToday())
+            let carried = try #require(store.tasks.first)
+            #expect(store.move(carried.id, byDays: 1))
+            #expect(store.upsertCategory(TaskCategory(title: "운동", symbol: .exercise, colorHex: "#D38231")))
+            #expect(store.upsertFixedTask(FixedTask(title: "하루 정리", duration: 15, startMinute: 1260)))
+            #expect(store.tasks.count == 1)
+            let names = ["고정 할 일 추가", "분류 추가", "날짜 이동", "지난 할 일 가져오기"]
+            for name in names {
+                #expect(undo.undoActionName == name)
+                undo.undo()
+            }
+            #expect(store.data == original)
+            #expect(store.fixedTasks.isEmpty)
+            #expect(store.categories == TaskCategory.defaults)
+            #expect(try repository.load() == original)
+            for _ in names { undo.redo() }
+            #expect(store.fixedTasks.count == 1)
+            #expect(store.categories.count == 4)
+            #expect(store.data.days[key(-1)] == [])
+            #expect(store.data.days[key(1)]?.contains { $0.id == leftover.id } == true)
         }
     }
 

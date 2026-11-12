@@ -60,8 +60,7 @@ struct DayTimeline: View {
                                 }
                                 ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
                                     TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: hourHeight / 60,
-                                                  toggle: { store.toggle(task) }, edit: { edit(task) },
-                                                  unschedule: { store.schedule(task.id, at: nil) })
+                                                  toggle: { store.toggle(task) }, edit: { edit(task) })
                                         .frame(width: max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.trailingInset))
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) / 60 * hourHeight)
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
@@ -184,6 +183,28 @@ private struct PlacementPreview: View {
     }
 }
 
+/// The menu shared by a task's list row and its timeline block.
+struct TaskMenu: View {
+    let task: DayTask
+    @ObservedObject var store: PlannerStore
+    let edit: () -> Void
+    private var today: Date { Calendar.current.startOfDay(for: .now) }
+    private var viewingToday: Bool { Calendar.current.isDate(store.selectedDate, inSameDayAs: today) }
+
+    var body: some View {
+        Button("수정…", action: edit)
+        Button(task.isComplete ? "완료 취소" : "완료") { store.toggle(task) }
+        if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
+        if !task.isComplete {
+            Divider()
+            Button(viewingToday ? "내일로 미루기" : "다음 날로 옮기기") { store.move(task.id, byDays: 1) }
+            if !viewingToday { Button("오늘로 옮기기") { store.move(task.id, to: today) } }
+        }
+        Divider()
+        Button("삭제", role: .destructive) { store.remove(task) }
+    }
+}
+
 private struct TimelineBlock: View {
     let task: DayTask
     @ObservedObject var store: PlannerStore
@@ -191,7 +212,6 @@ private struct TimelineBlock: View {
     let pointsPerMinute: CGFloat
     let toggle: () -> Void
     let edit: () -> Void
-    let unschedule: () -> Void
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     private var category: TaskCategory { store.category(for: task.kind) }
@@ -215,11 +235,7 @@ private struct TimelineBlock: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
-        .contextMenu {
-            Button("수정…", action: edit)
-            Button(task.isComplete ? "완료 취소" : "완료", action: toggle)
-            Button("시간 배치 해제", action: unschedule)
-        }
+        .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
         .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동하거나 더블클릭하여 수정"))
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))

@@ -175,6 +175,64 @@ final class PlannerStore: ObservableObject {
         return commit(next, undo: "시간 배치 해제")
     }
 
+    /// Keeps the time when the other day has room for it; otherwise the task waits there unplaced.
+    @discardableResult
+    func move(_ id: UUID, to date: Date) -> Bool {
+        let source = DayPlan.dayKey(selectedDate), target = DayPlan.dayKey(date)
+        guard source != target, var task = tasks.first(where: { $0.id == id }), !task.isComplete else { return false }
+        var next = data
+        // The other day's own repeating tasks take their places first.
+        reconcileFixedTasks(in: &next, for: [target])
+        task.fixedTaskID = nil
+        var destination = next.days[target] ?? []
+        if (try? DayPlan.validate(task, among: destination)) == nil { task.startMinute = nil }
+        destination.append(task)
+        next.days[source]?.removeAll { $0.id == id }
+        next.days[target] = destination
+        return persist(next, undo: "날짜 이동")
+    }
+
+    @discardableResult
+    func move(_ id: UUID, byDays offset: Int) -> Bool {
+        guard let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return false }
+        return move(id, to: date)
+    }
+
+    static let carryOverDays = 7
+
+    /// Unfinished tasks from the last week. Repeating tasks return on their own, so they are left out.
+    var carryOverTasks: [DayTask] { carryOverSources.flatMap(\.tasks) }
+
+    private var carryOverSources: [(key: String, tasks: [DayTask])] {
+        let today = Calendar.current.startOfDay(for: .now)
+        return (1...Self.carryOverDays).reversed().compactMap { offset in
+            guard let date = Calendar.current.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let key = DayPlan.dayKey(date)
+            let tasks = (data.days[key] ?? []).filter { !$0.isComplete && $0.fixedTaskID == nil }
+            return tasks.isEmpty ? nil : (key, tasks)
+        }
+    }
+
+    @discardableResult
+    func carryOverToToday() -> Bool {
+        let sources = carryOverSources
+        guard !sources.isEmpty else { return false }
+        let today = DayPlan.dayKey(.now)
+        var next = data
+        var tasks = next.days[today] ?? []
+        for source in sources {
+            let moved = Set(source.tasks.map(\.id))
+            next.days[source.key]?.removeAll { moved.contains($0.id) }
+            tasks += source.tasks.map { task in
+                var unplaced = task
+                unplaced.startMinute = nil
+                return unplaced
+            }
+        }
+        next.days[today] = tasks
+        return persist(next, undo: "지난 할 일 가져오기")
+    }
+
     private func commit(_ tasks: [DayTask], undo action: String) -> Bool {
         var next = data
         next.days[DayPlan.dayKey(selectedDate)] = tasks

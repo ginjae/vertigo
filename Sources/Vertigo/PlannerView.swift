@@ -12,6 +12,7 @@ struct PlannerView: View {
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
     @StateObject private var drag = TaskDragState()
+    @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
@@ -206,6 +207,7 @@ struct PlannerView: View {
             GeometryReader { viewport in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        if showsCarryOver { carryOverBanner }
                         if store.tasks.isEmpty { emptyList }
                         else {
                             taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsReturns: true)
@@ -232,6 +234,31 @@ struct PlannerView: View {
                 .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(4)
             ActionButton(title: "예시로 둘러보기") { store.addExamples() }.controlSize(.small)
         }.padding(.horizontal, 6).padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var showsCarryOver: Bool {
+        Calendar.current.isDateInToday(store.selectedDate) && carryOverDismissedDay != DayPlan.dayKey(.now) &&
+            !store.carryOverTasks.isEmpty
+    }
+
+    private var carryOverBanner: some View {
+        let waiting = store.carryOverTasks
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.uturn.forward").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+            Text("끝내지 못한 지난 할 일 \(waiting.count)개").font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 4)
+            ActionButton(title: "가져오기", labelInset: 0) { store.carryOverToToday() }.controlSize(.small)
+            Button { carryOverDismissedDay = DayPlan.dayKey(.now) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20).contentShape(Circle())
+            }
+            .buttonStyle(.plain).controlHover(in: Circle())
+            .accessibilityLabel("오늘은 숨기기").help("오늘은 숨기기")
+        }
+        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .help(waiting.map(\.title).joined(separator: "\n"))
     }
 
     private func taskSection(_ title: String, tasks: [DayTask], emptyHint: String? = nil, acceptsReturns: Bool = false) -> some View {
@@ -301,13 +328,7 @@ private struct TaskRow: View {
     var body: some View {
         TaskRowCard(task: task, category: store.category(for: task.kind), hovering: hovering, toggle: { store.toggle(task) }, edit: edit)
             .onHover { hovering = $0 }
-            .contextMenu {
-                Button("수정…", action: edit)
-                Button(task.isComplete ? "완료 취소" : "완료") { store.toggle(task) }
-                if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
-                Divider()
-                Button("삭제", role: .destructive) { store.remove(task) }
-            }
+            .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
             .modifier(TaskDragSource(task: task, store: store, drag: drag, appearance: .list(hovering: hovering)))
     }
 }
