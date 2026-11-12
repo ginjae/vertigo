@@ -3,6 +3,7 @@ import SwiftUI
 struct FixedTasksView: View {
     @ObservedObject var store: PlannerStore
     @State private var editor: FixedTask?
+    @State private var deleting: FixedTask?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
@@ -48,7 +49,7 @@ struct FixedTasksView: View {
                             ActionButton(title: "수정") { editor = task }
                                 .accessibilityLabel("고정 할 일 수정: \(task.title)")
                             IconActionButton(title: "고정 할 일 삭제: \(task.title)", systemImage: "trash") {
-                                _ = store.removeFixedTask(task)
+                                deleting = task
                             }
                             .foregroundStyle(.secondary)
                         }
@@ -79,6 +80,15 @@ struct FixedTasksView: View {
         .controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $editor) { task in FixedTaskEditor(store: store, original: task) }
+        // Deleting reaches every coming day, so it asks first.
+        .confirmationDialog("‘\(deleting?.title ?? "")’ 고정 할 일을 삭제할까요?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { task in
+            Button("삭제", role: .destructive) { _ = store.removeFixedTask(task) }
+            Button("취소", role: .cancel) {}
+        } message: { _ in
+            Text("오늘과 앞으로의 계획에서 사라집니다. 완료한 일과 지난 기록은 그대로 둡니다.")
+        }
         .alert("고정 할 일을 확인해 주세요", isPresented: Binding(
             get: { editor == nil && store.message != nil },
             set: { if !$0 { store.message = nil } }
