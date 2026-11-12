@@ -37,8 +37,6 @@ struct TaskRowCard: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { edit() }
-            Image(systemName: "line.3.horizontal").font(.system(size: 10)).foregroundStyle(.tertiary)
-                .opacity(hovering && !task.isComplete ? 1 : 0).padding(.top, 3).accessibilityHidden(true)
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
