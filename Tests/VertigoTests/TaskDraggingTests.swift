@@ -276,6 +276,25 @@ struct TaskDraggingTests {
         }
     }
 
+    @Test func zoomedTimelinePlacesByItsOwnScale() throws {
+        try withStore { store, drag, _ in
+            drag.pointsPerMinute = 64.0 / 60
+            var zoomed = targets
+            zoomed[.timeline] = CGRect(x: 330, y: -600, width: 770, height: 1536)
+            drag.updateFrames(zoomed, store: store)
+            let task = DayTask(title: "축소한 타임라인", duration: 60, startMinute: 600)
+            #expect(store.upsert(task))
+            // The block starts at y = 40 on screen; grabbing 32 points in is half an hour.
+            let block = CGRect(x: 396, y: 40, width: 680, height: 62)
+            let token = try begin(task, store: store, drag: drag, frame: block,
+                                  point: CGPoint(x: 500, y: 72), timeBlock: true)
+            drag.move(to: CGPoint(x: 500, y: 216), store: store)
+            #expect(drag.placement?.task.startMinute == 735)
+            #expect(drag.end(token, at: CGPoint(x: 500, y: 216), store: store))
+            #expect(store.scheduled.first?.startMinute == 735)
+        }
+    }
+
     @Test func draggingAnUnplacedTaskPastAnotherRowReordersTheList() throws {
         try withStore { store, drag, repository in
             let tasks = ["첫째", "둘째", "셋째"].map { DayTask(title: $0) }

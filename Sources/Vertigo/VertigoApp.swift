@@ -35,6 +35,15 @@ struct PlannerCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("새 할 일") { actions.requests.send(.newTask) }.keyboardShortcut("n")
         }
+        CommandGroup(before: .toolbar) {
+            Button("타임라인 확대") { TimelineScale.stored = TimelineScale.stepped(TimelineScale.stored, by: 1) }
+                .keyboardShortcut("+")
+            Button("타임라인 축소") { TimelineScale.stored = TimelineScale.stepped(TimelineScale.stored, by: -1) }
+                .keyboardShortcut("-")
+            Button("타임라인 기본 크기") { TimelineScale.stored = TimelineScale.standard }
+                .keyboardShortcut("0")
+            Divider()
+        }
         CommandMenu("계획") {
             Button("오늘") { actions.requests.send(.today) }.keyboardShortcut("t")
             Button("이전 날") { actions.requests.send(.previousDay) }.keyboardShortcut("[")
@@ -47,6 +56,18 @@ struct PlannerCommands: Commands {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var zoomMonitor: Any?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // The menu shows ⌘+, which needs Shift on most keyboards; ⌘= zooms in too, as in other Mac apps.
+        zoomMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "=" else { return event }
+            TimelineScale.stored = TimelineScale.stepped(TimelineScale.stored, by: 1)
+            return nil
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

@@ -326,4 +326,20 @@ struct PlanningFlowTests {
             #expect(!FileManager.default.fileExists(atPath: repository.backupFolder.path))
         }
     }
+
+    @Test func timelineZoomMovesThroughItsStepsAndRepairsOddValues() {
+        #expect(TimelineScale.steps.contains(TimelineScale.standard))
+        #expect(TimelineScale.stepped(64, by: 1) == 80)
+        #expect(TimelineScale.stepped(64, by: -1) == 52)
+        #expect(TimelineScale.stepped(52, by: -1) == 52)
+        #expect(TimelineScale.stepped(100, by: 1) == 100)
+        #expect(TimelineScale.nearest(0) == 52)
+        #expect(TimelineScale.nearest(71) == 64)
+        #expect(TimelineScale.nearest(9999) == 100)
+        // Even the shortest block at the smallest zoom keeps room for its title.
+        #expect(TimelineLayout.blockHeight(15, 52.0 / 60) >= 11)
+        #expect(TaskListWidth.clamped(0) == 260)
+        #expect(TaskListWidth.clamped(330) == 330)
+        #expect(TaskListWidth.clamped(9999) == 460)
+    }
 }

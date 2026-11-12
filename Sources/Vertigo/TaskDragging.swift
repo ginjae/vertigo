@@ -30,6 +30,27 @@ enum TimelineLayout {
     }
 }
 
+enum TimelineScale {
+    static let key = "timelineHourHeight"
+    static let steps: [Double] = [52, 64, 80, 100]
+    static let standard = 64.0
+
+    static func nearest(_ value: Double) -> Double {
+        steps.min { abs($0 - value) < abs($1 - value) } ?? standard
+    }
+
+    static func stepped(_ value: Double, by offset: Int) -> Double {
+        let index = steps.firstIndex(of: nearest(value)) ?? 0
+        return steps[min(steps.count - 1, max(0, index + offset))]
+    }
+
+    /// Menu commands change the stored value; the timeline observes the same key.
+    static var stored: Double {
+        get { UserDefaults.standard.object(forKey: key) as? Double ?? standard }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
 struct TaskDragFramesKey: PreferenceKey {
     static var defaultValue: [TaskDragRegion: CGRect] { [:] }
     static func reduce(value: inout [TaskDragRegion: CGRect], nextValue: () -> [TaskDragRegion: CGRect]) {
@@ -90,7 +111,8 @@ final class TaskDragState {
     private(set) var insertion: ListInsertion?
     @ObservationIgnored private(set) var frames: [TaskDragRegion: CGRect] = [:]
     @ObservationIgnored private(set) var rowFrames: [UUID: CGRect] = [:]
-    let pointsPerMinute: CGFloat = 80.0 / 60
+    /// The timeline's current scale; the timeline keeps it in step with its zoom.
+    @ObservationIgnored var pointsPerMinute: CGFloat = 80.0 / 60
 
     var taskID: UUID? { session?.task.id }
     var previewFrame: CGRect? {

@@ -7,8 +7,9 @@ struct DayTimeline: View {
     let scrollRequest: Int
     let edit: (DayTask) -> Void
     let manageCategories: () -> Void
+    @AppStorage(TimelineScale.key) private var storedHourHeight = TimelineScale.standard
     @State private var creation: TimeRange?
-    private let hourHeight: CGFloat = 80
+    private var hourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
 
     private struct TimeRange: Equatable {
@@ -90,10 +91,12 @@ struct DayTimeline: View {
                     .onAppear { scrollToStart(proxy, now: context.date) }
                     .onChange(of: store.selectedDate) { scrollToStart(proxy, now: context.date) }
                     .onChange(of: scrollRequest) { scrollToStart(proxy, now: context.date) }
+                    .onChange(of: hourHeight) { scrollToStart(proxy, now: context.date) }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
             .onChange(of: context.date, initial: true) { store.tick(context.date) }
+            .onChange(of: hourHeight, initial: true) { drag.pointsPerMinute = pointsPerMinute }
         }
     }
 
@@ -114,6 +117,11 @@ struct DayTimeline: View {
                 }
             }.frame(height: 18)
             headerButton("pencil", title: "분류 관리", action: manageCategories)
+            Divider().frame(height: 14)
+            headerButton("minus.magnifyingglass", title: "타임라인 축소") { zoom(-1) }
+                .disabled(hourHeight <= CGFloat(TimelineScale.steps[0]))
+            headerButton("plus.magnifyingglass", title: "타임라인 확대") { zoom(1) }
+                .disabled(hourHeight >= CGFloat(TimelineScale.steps[TimelineScale.steps.count - 1]))
         }.padding(.leading, 24).padding(.trailing, 18).padding(.vertical, 14)
     }
 
@@ -125,6 +133,10 @@ struct DayTimeline: View {
         }
         .buttonStyle(.plain).controlHover(in: Circle())
         .accessibilityLabel(title).help(title)
+    }
+
+    private func zoom(_ offset: Int) {
+        storedHourHeight = TimelineScale.stepped(storedHourHeight, by: offset)
     }
 
     private func grid(nowMinute: Int?) -> some View {
