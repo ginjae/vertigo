@@ -78,6 +78,52 @@ struct PlanTests {
         #expect(DayPlan.freeStart(for: task, closestTo: 600, among: []) == nil)
     }
 
+    @Test func resizingStopsAtTheNextBlockMidnightAndTwelveHours() {
+        let first = DayTask(title: "앞 일정", duration: 60, startMinute: 540)
+        let second = DayTask(title: "뒤 일정", duration: 30, startMinute: 660)
+        let late = DayTask(title: "밤 일정", duration: 15, startMinute: 1380)
+        let tasks = [first, second, late, DayTask(title: "미배치")]
+        #expect(DayPlan.maxDuration(for: first, among: tasks) == 120)
+        #expect(DayPlan.maxDuration(for: second, among: tasks) == 720)
+        #expect(DayPlan.maxDuration(for: late, among: tasks) == 60)
+        #expect(DayPlan.maxDuration(for: DayTask(title: "미배치"), among: tasks) == 720)
+    }
+
+    @Test func draggingAcrossEmptyTimeDrawsABlockBetweenItsNeighbors() throws {
+        let first = DayTask(title: "앞 일정", duration: 60, startMinute: 540)
+        let second = DayTask(title: "뒤 일정", duration: 60, startMinute: 720)
+        let tasks = [first, second, DayTask(title: "미배치")]
+        let down = try #require(DayPlan.creationRange(from: 617, to: 668, among: tasks))
+        #expect(down.start == 615)
+        #expect(down.duration == 60)
+        let up = try #require(DayPlan.creationRange(from: 668, to: 617, among: tasks))
+        #expect(up.start == 615)
+        #expect(up.duration == 60)
+        // The drawn block never crosses the blocks around it.
+        let clipped = try #require(DayPlan.creationRange(from: 650, to: 900, among: tasks))
+        #expect(clipped.start == 645)
+        #expect(clipped.duration == 75)
+        let above = try #require(DayPlan.creationRange(from: 650, to: 300, among: tasks))
+        #expect(above.start == 600)
+        #expect(above.duration == 60)
+        // A press without much movement is still one quarter hour.
+        let small = try #require(DayPlan.creationRange(from: 600, to: 600, among: tasks))
+        #expect(small.start == 600)
+        #expect(small.duration == 15)
+        #expect(DayPlan.creationRange(from: 560, to: 700, among: tasks) == nil)
+        let long = try #require(DayPlan.creationRange(from: 0, to: 1440, among: []))
+        #expect(long.start == 0)
+        #expect(long.duration == 720)
+        let end = try #require(DayPlan.creationRange(from: 1439, to: 2000, among: []))
+        #expect(end.start == 1425)
+        #expect(end.duration == 15)
+        // Every drawn block is one the editor can save as it is.
+        for range in [down, up, clipped, above, small, end] {
+            try DayPlan.validate(DayTask(title: "새 일", duration: range.duration, startMinute: range.start), among: tasks)
+        }
+        try DayPlan.validate(DayTask(title: "새 일", duration: long.duration, startMinute: long.start), among: [])
+    }
+
     @Test func dayEdgesAndQuarterHourBoundaries() throws {
         try DayPlan.validate(DayTask(title: "자정", duration: 15, startMinute: 0), among: [])
         try DayPlan.validate(DayTask(title: "마지막", duration: 15, startMinute: 1425), among: [])

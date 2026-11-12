@@ -215,6 +215,36 @@ enum DayPlan {
             }
     }
 
+    /// The longest a block can last from its start before the next block or midnight.
+    static func maxDuration(for task: DayTask, among tasks: [DayTask]) -> Int {
+        guard let start = task.startMinute else { return 720 }
+        let next = tasks.compactMap { other in other.id == task.id ? nil : other.startMinute }
+            .filter { $0 > start }.min() ?? 1440
+        return min(720, next - start)
+    }
+
+    /// The block drawn by dragging across empty time. Nil when the drag starts inside another block.
+    static func creationRange(from anchor: Double, to current: Double, among tasks: [DayTask]) -> (start: Int, duration: Int)? {
+        let anchor = min(1439, max(0, anchor))
+        var lower = 0, upper = 1440
+        for task in tasks {
+            guard let start = task.startMinute else { continue }
+            let end = start + task.duration
+            if Double(start) <= anchor && anchor < Double(end) { return nil }
+            if Double(end) <= anchor { lower = max(lower, end) } else { upper = min(upper, start) }
+        }
+        var start = max(lower, Int((min(anchor, current) / 15).rounded(.down)) * 15)
+        var end = min(upper, Int((max(anchor, current) / 15).rounded(.up)) * 15)
+        if end - start < 15 {
+            end = min(upper, start + 15)
+            start = max(lower, end - 15)
+        }
+        if end - start > 720 {
+            if current >= anchor { end = start + 720 } else { start = end - 720 }
+        }
+        return end - start >= 15 ? (start, end - start) : nil
+    }
+
     static func validate(_ task: DayTask, among tasks: [DayTask]) throws {
         guard !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PlanError.invalidTitle

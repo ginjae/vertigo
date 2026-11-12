@@ -109,6 +109,28 @@ struct PlanningFlowTests {
         }
     }
 
+    @Test func resizingChangesOnlyTheDurationAndNeverOverlaps() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let first = DayTask(title: "앞 일정", duration: 60, kind: .work, startMinute: 540)
+            let second = DayTask(title: "뒤 일정", duration: 60, startMinute: 660)
+            #expect(store.upsert(first))
+            #expect(store.upsert(second))
+            #expect(store.resize(first.id, to: DayPlan.maxDuration(for: first, among: store.tasks)))
+            var expected = first
+            expected.duration = 120
+            #expect(store.tasks.first == expected)
+            #expect(!store.resize(first.id, to: 120))
+            #expect(store.message == nil)
+            #expect(!store.resize(first.id, to: 135))
+            #expect(store.message != nil)
+            #expect(!store.resize(UUID(), to: 30))
+            #expect(store.tasks == [expected, second])
+            let saved = try repository.load()
+            #expect(saved == store.data)
+        }
+    }
+
     @Test func undoAndRedoRestoreTheSavedPlanOneChangeAtATime() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
@@ -157,6 +179,7 @@ struct PlanningFlowTests {
             undo.removeAllActions()
             #expect(store.upsert(task))
             #expect(!store.upsert(DayTask(title: "겹치는 일", startMinute: 600)))
+            #expect(!store.resize(task.id, to: 30))
             #expect(!undo.canUndo)
         }
     }

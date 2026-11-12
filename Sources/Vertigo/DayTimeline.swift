@@ -7,8 +7,14 @@ struct DayTimeline: View {
     let scrollRequest: Int
     let edit: (DayTask) -> Void
     let manageCategories: () -> Void
+    @State private var creation: TimeRange?
     private let hourHeight: CGFloat = 80
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
+
+    private struct TimeRange: Equatable {
+        let start: Int
+        let duration: Int
+    }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -27,6 +33,7 @@ struct DayTimeline: View {
                                         let minute = min(1425, max(0, DayPlan.snapped(location.y / hourHeight * 60)))
                                         edit(DayTask(title: "", startMinute: minute))
                                     }
+                                    .gesture(creationGesture(width: geometry.size.width))
                                 if let nowMinute {
                                     // Time already spent today sits slightly back.
                                     Rectangle().fill(Color.primary.opacity(0.035))
@@ -34,10 +41,10 @@ struct DayTimeline: View {
                                         .offset(x: TimelineLayout.leadingInset)
                                         .allowsHitTesting(false)
                                 }
-                                if store.tasks.isEmpty && drag.placement == nil {
+                                if store.tasks.isEmpty && drag.placement == nil && creation == nil {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
-                                        Text("할 일을 끌어 놓거나 빈 시간을 더블클릭하세요.")
+                                        Text("할 일을 끌어 놓거나, 빈 시간을 끌거나 더블클릭하세요.")
                                             .font(.system(size: 12)).foregroundStyle(.secondary)
                                     }
                                     .padding(16)
@@ -54,6 +61,13 @@ struct DayTimeline: View {
                                         .frame(width: cardWidth)
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) * pointsPerMinute)
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
+                                }
+                                if let creation {
+                                    CreationPreview(start: creation.start, duration: creation.duration)
+                                        .frame(width: cardWidth, height: TimelineLayout.blockHeight(creation.duration, pointsPerMinute))
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(creation.start) * pointsPerMinute)
+                                        .allowsHitTesting(false)
+                                        .zIndex(3)
                                 }
                                 if let placement = drag.placement {
                                     PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: pointsPerMinute)
@@ -167,9 +181,48 @@ struct DayTimeline: View {
         .allowsHitTesting(false)
     }
 
+    private func creationGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .local)
+            .onChanged { value in
+                guard value.startLocation.x >= TimelineLayout.leadingInset,
+                      value.startLocation.x <= width - TimelineLayout.trailingInset else { return }
+                creation = DayPlan.creationRange(from: value.startLocation.y / pointsPerMinute,
+                                                 to: value.location.y / pointsPerMinute, among: store.tasks)
+                    .map { TimeRange(start: $0.start, duration: $0.duration) }
+            }
+            .onEnded { _ in
+                if let creation { edit(DayTask(title: "", duration: creation.duration, startMinute: creation.start)) }
+                creation = nil
+            }
+    }
+
     private func scrollToStart(_ proxy: ScrollViewProxy, now: Date) {
         let hour = Calendar.current.isDateInToday(store.selectedDate) ? min(20, max(6, DayPlan.minute(now) / 60 - 1)) : 8
         proxy.scrollTo(hour, anchor: .top)
+    }
+}
+
+private struct CreationPreview: View {
+    let start: Int
+    let duration: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+            Text("\(clockLabel(start))–\(clockLabel(start + duration)) · \(durationLabel(duration))")
+                .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.accentColor)
+        .padding(.horizontal, 10)
+        .frame(maxHeight: .infinity)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.accentColor.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        }
+        .accessibilityLabel("새 할 일 미리보기: \(clockLabel(start))–\(clockLabel(start + duration))")
     }
 }
 
@@ -229,9 +282,16 @@ private struct TimelineBlock: View {
     let isCurrent: Bool
     let edit: () -> Void
     @State private var hovering = false
+    @State private var resizedDuration: Int?
     @Environment(\.colorScheme) private var colorScheme
     private var category: TaskCategory { store.category(for: task.kind) }
-    private var height: CGFloat { TimelineLayout.blockHeight(task.duration, pointsPerMinute) }
+    /// The block as drawn, which follows the pointer while its bottom edge is dragged.
+    private var shown: DayTask {
+        var copy = task
+        copy.duration = resizedDuration ?? task.duration
+        return copy
+    }
+    private var height: CGFloat { TimelineLayout.blockHeight(shown.duration, pointsPerMinute) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -242,22 +302,44 @@ private struct TimelineBlock: View {
                                  hitSize: min(TimelineLayout.completionHit, height), action: { store.toggle(task) })
                 .frame(width: TimelineLayout.completionHit, height: height)
                 .offset(x: TimelineLayout.completionCenter(for: height) - TimelineLayout.completionHit / 2)
+            if !task.isComplete { resizeHandle }
         }
         .frame(height: height, alignment: .top)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(task.title), \(task.timeLabel)")
+        .accessibilityLabel("\(task.title), \(shown.timeLabel)")
     }
 
     private var draggableCard: some View {
-        TimelineTaskCard(task: task, category: category, hovering: hovering,
+        TimelineTaskCard(task: shown, category: category, hovering: hovering || resizedDuration != nil,
                          pointsPerMinute: pointsPerMinute, isCurrent: isCurrent, showsCompletion: false)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
         .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
-        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동하거나 더블클릭하여 수정"))
+        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동, 아래쪽 가장자리를 끌어 길이 조절, 더블클릭하여 수정"))
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }
 
+    /// Sits above the card as a sibling, so resizing never starts a move.
+    private var resizeHandle: some View {
+        Color.clear
+            .frame(height: min(7, height / 3))
+            .contentShape(Rectangle())
+            .resizePointer(vertical: true)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("planner"))
+                    .onChanged { value in
+                        let wanted = DayPlan.snapped(Double(task.duration) + value.translation.height / pointsPerMinute)
+                        resizedDuration = min(DayPlan.maxDuration(for: task, among: store.tasks), max(15, wanted))
+                    }
+                    .onEnded { _ in
+                        if let resizedDuration { store.resize(task.id, to: resizedDuration) }
+                        resizedDuration = nil
+                    }
+            )
+            .padding(.leading, TimelineLayout.completionCenter(for: height) + TimelineLayout.completionHit / 2)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .accessibilityHidden(true)
+    }
 }
