@@ -12,6 +12,7 @@ struct PlannerView: View {
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
     @StateObject private var drag = TaskDragState()
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         VStack(spacing: 0) {
@@ -98,6 +99,7 @@ struct PlannerView: View {
         }
         .defaultFocus($newTaskFocused, true)
         .onAppear { normalizeDraftKind(); focusNewTask() }
+        .onChange(of: undoManager, initial: true) { store.undoManager = undoManager }
         .onChange(of: store.categories.map(\.id)) { normalizeDraftKind() }
         .onChange(of: store.selectedDate) { showingCalendar = false; drag.reset(); focusNewTask() }
         .onChange(of: editor != nil) { if editor != nil { newTaskFocused = false } }
@@ -261,7 +263,17 @@ struct PlannerView: View {
         guard !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if store.upsert(DayTask(title: draftTitle, duration: draftDuration, kind: draftKind)) {
             draftTitle = ""
+            forgetFieldUndo()
             focusNewTask()
+        }
+    }
+
+    /// The field keeps its own undo history, which would answer the next ⌘Z with the cleared text
+    /// instead of removing the task just added.
+    private func forgetFieldUndo() {
+        // Runs after SwiftUI has cleared the field and recorded that.
+        Task { @MainActor in
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager?.removeAllActions()
         }
     }
 

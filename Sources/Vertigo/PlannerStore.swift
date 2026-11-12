@@ -8,6 +8,8 @@ final class PlannerStore: ObservableObject {
         didSet { ensureFixedTasks(for: [DayPlan.dayKey(selectedDate)]) }
     }
     @Published var message: String?
+    /// The window's manager, so plan changes share ⌘Z with text editing.
+    weak var undoManager: UndoManager?
     private let repository: PlanRepository
     private var storageAvailable = true
     private var lastToday = Calendar.current.startOfDay(for: .now)
@@ -72,9 +74,10 @@ final class PlannerStore: ObservableObject {
             trimmed.colorHex = color
         } catch { message = error.localizedDescription; return false }
         var next = data
-        if let index = next.categories.firstIndex(where: { $0.id == trimmed.id }) { next.categories[index] = trimmed }
+        let existing = next.categories.firstIndex(where: { $0.id == trimmed.id })
+        if let existing { next.categories[existing] = trimmed }
         else { next.categories.append(trimmed) }
-        return next == data || persist(next)
+        return next == data || persist(next, undo: existing == nil ? "분류 추가" : "분류 수정")
     }
 
     @discardableResult
@@ -99,7 +102,7 @@ final class PlannerStore: ObservableObject {
             if updated.kind == kind { updated.kind = replacement }
             return updated
         }
-        return persist(next)
+        return persist(next, undo: "분류 삭제")
     }
 
     private func repairCategoryReferences(in next: inout PlannerData) {
@@ -122,7 +125,7 @@ final class PlannerStore: ObservableObject {
     var scheduled: [DayTask] { tasks.filter { !$0.isComplete && $0.startMinute != nil }.sorted { $0.startMinute! < $1.startMinute! } }
 
     @discardableResult
-    func upsert(_ task: DayTask) -> Bool {
+    func upsert(_ task: DayTask, action: String? = nil) -> Bool {
         guard categories.contains(where: { $0.id == task.kind }) else {
             message = CategoryError.missingCategory.localizedDescription
             return false
@@ -132,31 +135,32 @@ final class PlannerStore: ObservableObject {
         do { try DayPlan.validate(trimmed, among: tasks) }
         catch { message = error.localizedDescription; return false }
         var next = tasks
-        if let index = next.firstIndex(where: { $0.id == task.id }) {
-            let previous = next[index]
+        let existing = next.firstIndex(where: { $0.id == task.id })
+        if let existing {
+            let previous = next[existing]
             if previous.title != trimmed.title || previous.duration != trimmed.duration ||
                 previous.kind != trimmed.kind || previous.startMinute != trimmed.startMinute {
                 trimmed.fixedTaskID = nil
             }
-            next[index] = trimmed
+            next[existing] = trimmed
         }
         else { next.append(trimmed) }
-        return commit(next)
+        return commit(next, undo: action ?? (existing == nil ? "할 일 추가" : "할 일 수정"))
     }
 
     func toggle(_ task: DayTask) {
         var next = task
         next.isComplete.toggle()
-        upsert(next)
+        upsert(next, action: next.isComplete ? "완료 표시" : "완료 취소")
     }
 
-    func remove(_ task: DayTask) { _ = commit(tasks.filter { $0.id != task.id }) }
+    func remove(_ task: DayTask) { _ = commit(tasks.filter { $0.id != task.id }, undo: "할 일 삭제") }
 
     @discardableResult
     func schedule(_ id: UUID, at minute: Int?) -> Bool {
         guard var task = tasks.first(where: { $0.id == id }) else { return false }
         task.startMinute = minute
-        return upsert(task)
+        return upsert(task, action: minute == nil ? "시간 배치 해제" : "시간 배치")
     }
 
     /// The return card sits after the unplaced tasks; keep the saved order identical.
@@ -168,13 +172,13 @@ final class PlannerStore: ObservableObject {
         var next = tasks.filter { $0.id != id }
         let insertion = next.lastIndex(where: { $0.startMinute == nil && !$0.isComplete }).map { $0 + 1 } ?? 0
         next.insert(task, at: insertion)
-        return commit(next)
+        return commit(next, undo: "시간 배치 해제")
     }
 
-    private func commit(_ tasks: [DayTask]) -> Bool {
+    private func commit(_ tasks: [DayTask], undo action: String) -> Bool {
         var next = data
         next.days[DayPlan.dayKey(selectedDate)] = tasks
-        return persist(next)
+        return persist(next, undo: action)
     }
 
     @discardableResult
@@ -194,11 +198,12 @@ final class PlannerStore: ObservableObject {
         var next = data
         var templates = next.fixedTasks ?? []
         if templates.first(where: { $0.id == fixed.id }) == fixed { return true }
-        if let index = templates.firstIndex(where: { $0.id == fixed.id }) { templates[index] = fixed }
+        let existing = templates.firstIndex(where: { $0.id == fixed.id })
+        if let existing { templates[existing] = fixed }
         else { templates.append(fixed) }
         next.fixedTasks = templates
         reconcileFixedTasks(in: &next, for: managedDayKeys, changed: [fixed.id])
-        return persist(next)
+        return persist(next, undo: existing == nil ? "고정 할 일 추가" : "고정 할 일 수정")
     }
 
     @discardableResult
@@ -206,7 +211,7 @@ final class PlannerStore: ObservableObject {
         var next = data
         next.fixedTasks = (next.fixedTasks ?? []).filter { $0.id != task.id }
         reconcileFixedTasks(in: &next, for: managedDayKeys, changed: [task.id])
-        return persist(next)
+        return persist(next, undo: "고정 할 일 삭제")
     }
 
     private var managedDayKeys: Set<String> {
@@ -217,19 +222,43 @@ final class PlannerStore: ObservableObject {
         return keys
     }
 
-    private func persist(_ next: PlannerData) -> Bool {
+    /// Changes made by the user name their undo action. Automatic upkeep passes none and stays out of the history.
+    private func persist(_ next: PlannerData, undo action: String? = nil) -> Bool {
         guard storageAvailable else {
             message = "저장이 중단된 상태입니다. 계획 파일을 확인한 뒤 앱을 다시 열어 주세요."
             return false
         }
         do {
             try repository.save(next)
+            let previous = data
             data = next
+            if let action, previous != next { registerUndo(restoring: previous, on: selectedDate, action: action) }
             return true
         } catch {
             message = "변경 사항을 저장하지 못했습니다.\n\(error.localizedDescription)"
             return false
         }
+    }
+
+    private func registerUndo(restoring snapshot: PlannerData, on date: Date, action: String) {
+        guard let undoManager else { return }
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { store.restore(snapshot, on: date, action: action) }
+        }
+        undoManager.setActionName(action)
+        undoManager.endUndoGrouping()
+    }
+
+    private func restore(_ snapshot: PlannerData, on date: Date, action: String) {
+        let current = data
+        var next = snapshot
+        // Repeating tasks placed after the snapshot are not history; place them again.
+        reconcileFixedTasks(in: &next, for: [DayPlan.dayKey(date), DayPlan.dayKey(selectedDate)])
+        guard persist(next) else { return }
+        registerUndo(restoring: current, on: date, action: action)
+        // Show the day where the change happened.
+        if !Calendar.current.isDate(selectedDate, inSameDayAs: date) { selectedDate = date }
     }
 
     private func ensureFixedTasks(for dayKeys: Set<String>) {
@@ -326,6 +355,6 @@ final class PlannerStore: ObservableObject {
             DayTask(title: "가볍게 산책하기", duration: 30, kind: category(for: .life).id, startMinute: 12 * 60 + 30),
             DayTask(title: "새로운 아이디어 정리", duration: 45, kind: category(for: .focus).id),
             DayTask(title: "하루 돌아보기", duration: 15, kind: category(for: .life).id),
-        ])
+        ], undo: "예시 추가")
     }
 }
