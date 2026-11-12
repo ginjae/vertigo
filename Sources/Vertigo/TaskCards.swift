@@ -24,6 +24,7 @@ struct TaskRowCard: View {
             TaskCompletionButton(task: task, color: category.textColor(in: colorScheme), action: toggle)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 CategorySymbolView(category: category, size: 11)
+                    .centeredOnFirstTextLine(fontSize: 13)
                 Text(task.title).font(.system(size: 13, weight: .medium))
                     .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
                     .multilineTextAlignment(.leading)
@@ -77,6 +78,7 @@ struct TimelineTaskCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CategorySymbolView(category: category, size: max(8, titleSize - 2))
+                        .centeredOnFirstTextLine(fontSize: titleSize)
                         .opacity(task.isComplete ? 0.6 : 1)
                     Text(task.title).font(.system(size: titleSize, weight: .semibold))
                         .strikethrough(task.isComplete).lineLimit(1)

@@ -258,3 +258,13 @@ struct CategorySymbolView: View {
             .accessibilityHidden(true)
     }
 }
+
+extension View {
+    /// Centers an icon on the cap height of the first line in a `.firstTextBaseline` stack.
+    /// A symbol smaller than its text otherwise keeps its own baseline and sits about 1pt low.
+    func centeredOnFirstTextLine(fontSize: CGFloat) -> some View {
+        alignmentGuide(.firstTextBaseline) {
+            $0[VerticalAlignment.center] + NSFont.systemFont(ofSize: fontSize).capHeight / 2
+        }
+    }
+}
