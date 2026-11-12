@@ -20,6 +20,8 @@ final class PlannerStore: ObservableObject {
             message = "계획을 불러오지 못했습니다. 원본 파일을 보호하기 위해 저장을 중단했습니다.\n\(error.localizedDescription)"
         }
         if storageAvailable {
+            // Only a file that loaded cleanly is worth keeping as a backup.
+            try? repository.backUp(dayKey: DayPlan.dayKey(.now))
             var next = data
             let migrating = next.fixedTasks == nil
             if migrating {
@@ -34,6 +36,9 @@ final class PlannerStore: ObservableObject {
             if next != data { _ = persist(next) }
         }
     }
+
+    var storageURL: URL { repository.url }
+    var storageFailed: Bool { !storageAvailable }
 
     var fixedTasks: [FixedTask] {
         (data.fixedTasks ?? []).sorted {
@@ -309,6 +314,7 @@ final class PlannerStore: ObservableObject {
         if today != lastToday {
             if Calendar.current.isDate(selectedDate, inSameDayAs: lastToday) { selectedDate = today }
             lastToday = today
+            if storageAvailable { try? repository.backUp(dayKey: DayPlan.dayKey(now)) }
         }
     }
 

@@ -123,6 +123,12 @@ struct PlannerView: View {
             get: { !showingFixedTasks && !showingCategories && store.message != nil },
             set: { if !$0 { store.message = nil } }
         )) {
+            if store.storageFailed {
+                Button("Finder에서 보기") {
+                    NSWorkspace.shared.activateFileViewerSelecting([store.storageURL])
+                    store.message = nil
+                }
+            }
             Button("확인", role: .cancel) { store.message = nil }
         } message: { Text(store.message ?? "") }
     }

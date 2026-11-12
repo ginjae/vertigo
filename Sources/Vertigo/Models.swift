@@ -234,4 +234,22 @@ struct PlanRepository {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(data).write(to: url, options: .atomic)
     }
+
+    static let backupLimit = 7
+    var backupFolder: URL { url.deletingLastPathComponent().appendingPathComponent("Backups") }
+
+    /// Keeps one copy per day, taken before that day's first change, and drops the oldest copies.
+    func backUp(dayKey: String) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: url.path) else { return }
+        let copy = backupFolder.appendingPathComponent("plans-\(dayKey).json")
+        guard !files.fileExists(atPath: copy.path) else { return }
+        try files.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        try files.copyItem(at: url, to: copy)
+        let copies = try files.contentsOfDirectory(atPath: backupFolder.path)
+            .filter { $0.hasPrefix("plans-") && $0.hasSuffix(".json") }.sorted()
+        for name in copies.dropLast(Self.backupLimit) {
+            try files.removeItem(at: backupFolder.appendingPathComponent(name))
+        }
+    }
 }
