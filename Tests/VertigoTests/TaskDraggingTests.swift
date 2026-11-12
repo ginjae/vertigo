@@ -219,16 +219,37 @@ struct TaskDraggingTests {
     @Test func invalidOverlapOrTimeGutterCannotCommit() throws {
         for point in [CGPoint(x: 600, y: 220), CGPoint(x: 350, y: 220)] {
             try withStore { store, drag, repository in
-                let fixed = DayTask(title: "기존 일정", duration: 60, startMinute: 600)
+                // Twelve hours leave no free time within reach of 10:15.
+                let fixed = DayTask(title: "기존 일정", duration: 720, startMinute: 360)
                 let task = DayTask(title: "옮길 일")
                 #expect(store.upsert(fixed))
                 #expect(store.upsert(task))
                 let token = try begin(task, store: store, drag: drag)
+                drag.move(to: point, store: store)
+                #expect(drag.placement?.isValid != true)
                 #expect(!drag.end(token, at: point, store: store))
                 #expect(store.unscheduled.map(\.id) == [task.id])
                 let saved = try repository.load()
                 #expect(saved == store.data)
             }
+        }
+    }
+
+    @Test func droppingOverABlockSlidesToTheShownFreeTime() throws {
+        try withStore { store, drag, repository in
+            let fixed = DayTask(title: "기존 일정", duration: 60, startMinute: 600)
+            let task = DayTask(title: "옮길 일")
+            #expect(store.upsert(fixed))
+            #expect(store.upsert(task))
+            let token = try begin(task, store: store, drag: drag)
+            // y = 220 is 10:15, the middle of the block, so the drop lands right after it.
+            let point = CGPoint(x: 600, y: 220)
+            drag.move(to: point, store: store)
+            #expect(drag.placement?.task.startMinute == 660)
+            #expect(drag.placement?.isValid == true)
+            #expect(drag.end(token, at: point, store: store))
+            #expect(store.scheduled.map(\.startMinute) == [600, 660])
+            #expect(try repository.load() == store.data)
         }
     }
 

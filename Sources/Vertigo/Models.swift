@@ -175,16 +175,44 @@ enum DayPlan {
 
     static func snapped(_ minute: Double) -> Int { Int((minute / 15).rounded()) * 15 }
 
+    /// How far a drop may slide to reach free time before it is refused.
+    static let snapReach = 120
+
     /// Preview and drop share one snapped, day-bounded proposal.
     static func placement(_ task: DayTask, near minute: Double, grabOffset: Double = 0, among tasks: [DayTask]) -> TaskPlacement {
         var proposed = task
-        proposed.startMinute = min(max(0, 1440 - task.duration), max(0, snapped(minute - grabOffset)))
+        let wanted = minute - grabOffset
+        proposed.startMinute = min(max(0, 1440 - task.duration), max(0, snapped(wanted)))
         do {
             try validate(proposed, among: tasks)
             return TaskPlacement(task: proposed, issue: nil)
+        } catch PlanError.overlap(let title) {
+            // A drop over another block slides to the closest free time instead of failing.
+            if let free = freeStart(for: proposed, closestTo: wanted, among: tasks) {
+                proposed.startMinute = free
+                return TaskPlacement(task: proposed, issue: nil)
+            }
+            return TaskPlacement(task: proposed, issue: PlanError.overlap(title).localizedDescription)
         } catch {
             return TaskPlacement(task: proposed, issue: error.localizedDescription)
         }
+    }
+
+    static func freeStart(for task: DayTask, closestTo wanted: Double, among tasks: [DayTask]) -> Int? {
+        guard let origin = task.startMinute else { return nil }
+        return stride(from: 15, through: snapReach, by: 15)
+            .flatMap { [origin + $0, origin - $0] }
+            .filter { $0 >= 0 && $0 + task.duration <= 1440 }
+            .sorted {
+                let first = abs(Double($0) - wanted), second = abs(Double($1) - wanted)
+                // An exact tie lands after the block in the way.
+                return first != second ? first < second : $0 > $1
+            }
+            .first { start in
+                var moved = task
+                moved.startMinute = start
+                return (try? validate(moved, among: tasks)) != nil
+            }
     }
 
     static func validate(_ task: DayTask, among tasks: [DayTask]) throws {
