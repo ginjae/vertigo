@@ -27,6 +27,63 @@ enum TimeEntry {
     }
 }
 
+/// Trailing words such as "14:00" and "1시간 30분" in the quick-add field set the schedule directly.
+enum QuickEntry {
+    struct Result: Equatable {
+        var title: String
+        var duration: Int?
+        var startMinute: Int?
+    }
+
+    static func parse(_ text: String) -> Result {
+        let plain = Result(title: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var start: Int?, hours: Int?, minutes: Int?
+        while words.count > 1, let word = words.last {
+            if start == nil, let value = clock(word) {
+                start = value
+            } else if minutes == nil, let value = amount(word, unit: "분") {
+                minutes = value
+            } else if hours == nil, let value = amount(word, unit: "시간") {
+                hours = value
+            } else if hours == nil, minutes == nil, let split = word.range(of: "시간"),
+                      let hour = Int(word[..<split.lowerBound]), let minute = amount(String(word[split.upperBound...]), unit: "분") {
+                hours = hour
+                minutes = minute
+            } else {
+                break
+            }
+            words.removeLast()
+        }
+        guard start != nil || hours != nil || minutes != nil else { return plain }
+        var duration: Int?
+        if hours != nil || minutes != nil {
+            let (scaled, overflow) = (hours ?? 0).multipliedReportingOverflow(by: 60)
+            let (total, overflowed) = scaled.addingReportingOverflow(minutes ?? 0)
+            // Anything the planner cannot store exactly stays in the title, where it is visible.
+            guard !overflow, !overflowed, TimeEntry.durationRange.contains(total), total.isMultiple(of: TimeEntry.step) else { return plain }
+            duration = total
+        }
+        return Result(title: words.joined(separator: " "), duration: duration, startMinute: start)
+    }
+
+    private static func clock(_ word: String) -> Int? {
+        let parts = word.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, (1...2).contains(parts[0].count), parts[1].count == 2,
+              parts.allSatisfy({ $0.allSatisfy(\.isASCII) }),
+              let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...23).contains(hour), (0...59).contains(minute), minute.isMultiple(of: TimeEntry.step) else { return nil }
+        return hour * 60 + minute
+    }
+
+    private static func amount(_ word: String, unit: String) -> Int? {
+        guard word.hasSuffix(unit) else { return nil }
+        let digits = word.dropLast(unit.count)
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(digits)
+    }
+}
+
 struct TaskDurationInput: View {
     @Binding var selection: Int
     var focus: FocusState<Bool>.Binding?

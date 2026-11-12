@@ -184,6 +184,7 @@ struct PlannerView: View {
                         .textFieldStyle(.plain).onSubmit(addTask)
                         .focused($newTaskFocused)
                         .accessibilityLabel("새 할 일 이름")
+                        .help("이름 뒤에 시간을 적으면 바로 배치돼요. 예: 회의 14:00 1시간")
                 }
                 HStack(spacing: 8) {
                     HStack(spacing: ControlLayout.choiceSpacing) {
@@ -288,7 +289,9 @@ struct PlannerView: View {
 
     private func addTask() {
         guard !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if store.upsert(DayTask(title: draftTitle, duration: draftDuration, kind: draftKind)) {
+        let entry = QuickEntry.parse(draftTitle)
+        if store.upsert(DayTask(title: entry.title, duration: entry.duration ?? draftDuration,
+                                kind: draftKind, startMinute: entry.startMinute)) {
             draftTitle = ""
             forgetFieldUndo()
             focusNewTask()
