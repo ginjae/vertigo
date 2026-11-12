@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DayTimeline: View {
     @ObservedObject var store: PlannerStore
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
     /// Changes whenever the timeline should return to the current time, even on the same day.
     let scrollRequest: Int
     let edit: (DayTask) -> Void
@@ -149,7 +149,7 @@ struct DayTimeline: View {
 }
 
 struct TimelineStatus: View {
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
 
     var body: some View {
         HStack {
@@ -211,7 +211,7 @@ struct TaskMenu: View {
 private struct TimelineBlock: View {
     let task: DayTask
     @ObservedObject var store: PlannerStore
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
     let pointsPerMinute: CGFloat
     let toggle: () -> Void
     let edit: () -> Void

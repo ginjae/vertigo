@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 enum TaskDragRegion: Hashable {
@@ -45,14 +46,16 @@ struct TaskDragSession {
     let appearance: TaskCardAppearance
 }
 
+/// Each view redraws only for the properties it reads, so the pointer moving redraws just the preview.
 @MainActor
-final class TaskDragState: ObservableObject {
-    @Published private(set) var session: TaskDragSession?
-    @Published private(set) var location: CGPoint?
-    @Published private(set) var placement: TaskPlacement?
-    @Published private(set) var returningToList = false
-    @Published private(set) var hoveringUnscheduled = false
-    private(set) var frames: [TaskDragRegion: CGRect] = [:]
+@Observable
+final class TaskDragState {
+    private(set) var session: TaskDragSession?
+    private(set) var location: CGPoint?
+    private(set) var placement: TaskPlacement?
+    private(set) var returningToList = false
+    private(set) var hoveringUnscheduled = false
+    @ObservationIgnored private(set) var frames: [TaskDragRegion: CGRect] = [:]
     let pointsPerMinute: CGFloat = 80.0 / 60
 
     var taskID: UUID? { session?.task.id }
@@ -159,7 +162,7 @@ final class TaskDragState: ObservableObject {
 struct TaskDragSource: ViewModifier {
     let task: DayTask
     let store: PlannerStore
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
     let appearance: TaskCardAppearance
     @State private var sourceFrame = CGRect.zero
     @State private var sessionID: UUID?
@@ -203,7 +206,7 @@ struct TaskDragSource: ViewModifier {
 
 struct TaskDragPreview: View {
     @ObservedObject var store: PlannerStore
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
 
     var body: some View {
         // The snapped timeline card becomes the drag preview while over a time slot.

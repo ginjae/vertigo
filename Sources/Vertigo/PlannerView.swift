@@ -12,7 +12,7 @@ struct PlannerView: View {
     @State private var showingCalendar = false
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
-    @StateObject private var drag = TaskDragState()
+    @State private var drag = TaskDragState()
     @State private var scrollRequest = 0
     @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
     @Environment(\.undoManager) private var undoManager
@@ -352,7 +352,7 @@ struct PlannerView: View {
 private struct TaskRow: View {
     let task: DayTask
     @ObservedObject var store: PlannerStore
-    @ObservedObject var drag: TaskDragState
+    let drag: TaskDragState
     let edit: () -> Void
     @State private var hovering = false
 
