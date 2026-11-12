@@ -232,10 +232,10 @@ struct TaskDraggingTests {
         }
     }
 
-    @Test func completionColumnAndItsGapCannotReceiveTimelineDrops() throws {
-        for x: CGFloat in [1044, 1062] {
+    @Test func trailingInsetCannotReceiveTimelineDrops() throws {
+        for x: CGFloat in [1080, 1095] {
             try withStore { store, drag, repository in
-                let task = DayTask(title: "완료 버튼 옆으로 이동")
+                let task = DayTask(title: "오른쪽 여백으로 이동")
                 #expect(store.upsert(task))
                 let token = try begin(task, store: store, drag: drag)
                 let point = CGPoint(x: x, y: 220)
@@ -250,7 +250,7 @@ struct TaskDraggingTests {
             let task = DayTask(title: "카드 오른쪽 끝으로 이동")
             #expect(store.upsert(task))
             let token = try begin(task, store: store, drag: drag)
-            #expect(drag.end(token, at: CGPoint(x: 1039, y: 220), store: store))
+            #expect(drag.end(token, at: CGPoint(x: 1076, y: 220), store: store))
             #expect(store.tasks.first?.startMinute == 615)
         }
     }

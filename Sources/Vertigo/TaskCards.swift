@@ -22,17 +22,14 @@ struct TaskRowCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             TaskCompletionButton(task: task, color: category.textColor(in: colorScheme), action: toggle)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    CategorySymbolView(category: category, size: 11)
-                    Text(task.title).font(.system(size: 13, weight: .medium))
-                        .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
-                        .multilineTextAlignment(.leading)
-                }
-                HStack(spacing: 5) {
-                    Text(task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
-                        .monospacedDigit()
-                }.font(.system(size: 10)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                CategorySymbolView(category: category, size: 11)
+                Text(task.title).font(.system(size: 13, weight: .medium))
+                    .strikethrough(task.isComplete).foregroundStyle(task.isComplete ? .secondary : .primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Text(task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
+                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -43,7 +40,7 @@ struct TaskRowCard: View {
             Image(systemName: "line.3.horizontal").font(.system(size: 10)).foregroundStyle(.tertiary)
                 .opacity(hovering && !task.isComplete ? 1 : 0).padding(.top, 3).accessibilityHidden(true)
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
         .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
     }
@@ -54,39 +51,55 @@ struct TimelineTaskCard: View {
     let category: TaskCategory
     let hovering: Bool
     let pointsPerMinute: CGFloat
+    /// Replaces the category color, for a placement that cannot be dropped.
     var tint: Color?
-    var showsCompactTime = false
+    /// The block whose time includes now.
+    var isCurrent = false
+    /// False where an interactive completion button is laid over the same spot.
+    var showsCompletion = true
     @Environment(\.colorScheme) private var colorScheme
-    private var color: Color { tint ?? category.color }
-    private var labelColor: Color { tint ?? category.textColor(in: colorScheme) }
+
+    private var height: CGFloat { TimelineLayout.blockHeight(task.duration, pointsPerMinute) }
+    private var accent: Color { tint ?? category.color }
+    private var tone: Color { tint ?? category.textColor(in: colorScheme) }
+    private var titleSize: CGFloat { min(14, max(9, (height * 0.74).rounded(.down))) }
+    private var twoLines: Bool { height >= 38 }
+    private var completionSize: CGFloat { TimelineLayout.completionSize(for: height) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: min(6, height / 3)) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 9) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3)
-                .padding(.vertical, 4)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    CategorySymbolView(category: category, size: 12)
-                    Text(task.title).font(.system(size: 14, weight: .bold))
+        HStack(alignment: .center, spacing: TimelineLayout.cardSpacing) {
+            RoundedRectangle(cornerRadius: 2).fill(accent.opacity(task.isComplete ? 0.45 : 1))
+                .frame(width: TimelineLayout.barWidth).padding(.vertical, min(4, height / 5))
+            Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: completionSize, weight: .light))
+                .foregroundStyle(tone).opacity(!showsCompletion ? 0 : task.isComplete ? 1 : 0.6)
+                .frame(width: completionSize, height: completionSize)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    CategorySymbolView(category: category, size: max(8, titleSize - 2))
+                        .opacity(task.isComplete ? 0.6 : 1)
+                    Text(task.title).font(.system(size: titleSize, weight: .semibold))
                         .strikethrough(task.isComplete).lineLimit(1)
-                    if showsCompactTime && task.duration < 30 {
-                        Spacer(minLength: 0)
-                        Text(task.timeLabel).font(.system(size: 11)).monospacedDigit()
-                            .fixedSize().opacity(0.75)
+                        .foregroundStyle(tint ?? (task.isComplete ? Color.secondary : Color.primary))
+                    if !twoLines {
+                        Text(task.timeLabel).font(.system(size: min(11, titleSize))).monospacedDigit()
+                            .foregroundStyle(tint ?? Color.secondary).fixedSize()
                     }
                 }
-                if task.duration >= 30 {
+                if twoLines {
                     Text(task.timeLabel + " · " + durationLabel(task.duration))
-                        .font(.system(size: 12)).monospacedDigit().opacity(0.75)
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(tint ?? Color.secondary)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 9)
-        .frame(height: CGFloat(task.duration) * pointsPerMinute - 3)
-        .foregroundStyle(labelColor)
-        .background(color.opacity(task.isComplete ? 0.05 : hovering ? 0.16 : 0.11), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(labelColor.opacity(hovering ? 0.35 : 0.15)))
-        .opacity(task.isComplete ? 0.65 : 1)
+        .padding(.horizontal, TimelineLayout.cardInset)
+        .frame(height: height)
+        .background(accent.opacity(task.isComplete ? 0.05 : hovering ? 0.17 : 0.12), in: shape)
+        // An opaque base keeps the hour lines from running through the text.
+        .background(Color(nsColor: .textBackgroundColor), in: shape)
+        .overlay(shape.strokeBorder(tone.opacity(isCurrent ? 0.75 : hovering ? 0.4 : 0.18), lineWidth: isCurrent ? 1.5 : 1))
     }
 }

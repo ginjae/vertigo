@@ -124,6 +124,14 @@ final class PlannerStore: ObservableObject {
     var unscheduled: [DayTask] { tasks.filter { !$0.isComplete && $0.startMinute == nil } }
     var scheduled: [DayTask] { tasks.filter { !$0.isComplete && $0.startMinute != nil }.sorted { $0.startMinute! < $1.startMinute! } }
 
+    /// Scheduled time per category, in category order, for the day's summary bar.
+    var scheduledByCategory: [(category: TaskCategory, minutes: Int)] {
+        categories.compactMap { category in
+            let minutes = tasks.filter { $0.startMinute != nil && $0.kind == category.id }.reduce(0) { $0 + $1.duration }
+            return minutes > 0 ? (category, minutes) : nil
+        }
+    }
+
     @discardableResult
     func upsert(_ task: DayTask, action: String? = nil) -> Bool {
         guard categories.contains(where: { $0.id == task.kind }) else {

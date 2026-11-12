@@ -14,6 +14,9 @@ struct PlannerView: View {
     @State private var showingCategories = false
     @State private var drag = TaskDragState()
     @State private var scrollRequest = 0
+    @AppStorage("taskListWidth") private var listWidth = TaskListWidth.standard
+    @AppStorage("scheduledSectionCollapsed") private var scheduledCollapsed = false
+    @AppStorage("completedSectionCollapsed") private var completedCollapsed = false
     @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
     @Environment(\.undoManager) private var undoManager
 
@@ -26,24 +29,11 @@ struct PlannerView: View {
             header
             Divider()
             HStack(spacing: 0) {
-                taskList.frame(width: 330)
-                Divider()
+                taskList.frame(width: CGFloat(TaskListWidth.clamped(listWidth)))
+                TaskListWidthHandle(width: $listWidth)
                 DayTimeline(store: store, drag: drag, scrollRequest: scrollRequest,
                             edit: { editor = $0 }, manageCategories: showCategories)
             }
-            Divider()
-            HStack(spacing: 0) {
-                Label("할 일을 오른쪽 시간에 끌어 놓으세요", systemImage: "hand.draw")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 20)
-                    .frame(width: 330, height: 44, alignment: .leading)
-                    .background(.background.opacity(0.4))
-                Divider()
-                TimelineStatus(drag: drag)
-                    .padding(.horizontal, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .textBackgroundColor))
-            }.frame(height: 44)
         }
         .coordinateSpace(name: "planner")
         .onPreferenceChange(TaskDragFramesKey.self) { drag.updateFrames($0, store: store) }
@@ -72,13 +62,11 @@ struct PlannerView: View {
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
+                // The header names the day; this button only opens the calendar.
                 Button { showingCalendar.toggle() } label: {
-                    HStack(spacing: ControlLayout.spacing) {
+                    HStack(spacing: 5) {
                         Image(systemName: "calendar")
                             .frame(width: ControlLayout.iconWidth)
-                        Text(store.selectedDate.formatted(.dateTime.locale(Locale(identifier: "ko_KR"))
-                            .year().month(.twoDigits).day(.twoDigits)))
-                            .monospacedDigit()
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -134,45 +122,62 @@ struct PlannerView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(Calendar.current.isDateInToday(store.selectedDate) ? "TODAY" : "DAILY PLAN")
-                    .font(.system(size: 10, weight: .semibold)).tracking(2.5).foregroundStyle(.secondary)
-                Text(store.selectedDate.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).month(.wide).day().weekday(.wide)))
-                    .font(.system(size: 27, weight: .semibold))
+        HStack(alignment: .center, spacing: 10) {
+            Text(dayTitle).font(.system(size: 21, weight: .semibold)).lineLimit(1)
+            if let relativeDay {
+                let today = Calendar.current.isDateInToday(store.selectedDate)
+                Text(relativeDay).font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(today ? Color.accentColor : Color.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background((today ? Color.accentColor : Color.secondary).opacity(0.12), in: Capsule())
             }
-            Spacer()
-            HStack(spacing: 28) {
-                summary(value: "\(store.completed)/\(store.tasks.count)", caption: "완료")
-                summary(value: durationLabel(store.scheduledMinutes), caption: "배치한 시간")
-                if !store.tasks.isEmpty {
-                    ZStack {
-                        Circle().stroke(.quaternary, lineWidth: 4)
-                        Circle().trim(from: 0, to: Double(store.completed) / Double(store.tasks.count))
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
-                    }.frame(width: 38, height: 38)
-                }
-            }
+            Spacer(minLength: 12)
+            if !store.tasks.isEmpty { summary }
         }
-        .padding(.horizontal, 28).padding(.vertical, 23)
+        .padding(.horizontal, 24).padding(.vertical, 14)
     }
 
-    private func summary(value: String, caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value).font(.system(size: 18, weight: .medium)).monospacedDigit()
-            Text(caption).font(.system(size: 11)).foregroundStyle(.secondary)
+    private var dayTitle: String {
+        var style = Date.FormatStyle.dateTime.locale(Locale(identifier: "ko_KR")).month(.wide).day().weekday(.wide)
+        // The year only matters once it is not this one.
+        if !Calendar.current.isDate(store.selectedDate, equalTo: .now, toGranularity: .year) { style = style.year() }
+        return store.selectedDate.formatted(style)
+    }
+
+    private var relativeDay: String? {
+        if Calendar.current.isDateInToday(store.selectedDate) { return "오늘" }
+        if Calendar.current.isDateInTomorrow(store.selectedDate) { return "내일" }
+        if Calendar.current.isDateInYesterday(store.selectedDate) { return "어제" }
+        return nil
+    }
+
+    private var summary: some View {
+        HStack(spacing: 22) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().stroke(.quaternary, lineWidth: 3)
+                    Circle().trim(from: 0, to: Double(store.completed) / Double(store.tasks.count))
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }.frame(width: 18, height: 18)
+                Text("\(store.completed)/\(store.tasks.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
+                Text("완료").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("완료 \(store.completed)/\(store.tasks.count)")
+            HStack(spacing: 8) {
+                CategoryTimeBar(shares: store.scheduledByCategory).frame(width: 84, height: 6)
+                Text(durationLabel(store.scheduledMinutes)).font(.system(size: 14, weight: .medium)).monospacedDigit()
+                Text("배치").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
         }
+        .fixedSize()
     }
 
     private var taskList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("할 일").font(.headline)
-                Spacer()
-                Text("\(store.tasks.count)").foregroundStyle(.tertiary).monospacedDigit()
-            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 16)
+            Text("할 일").font(.headline)
+                .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 12)
 
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
@@ -208,11 +213,13 @@ struct PlannerView: View {
                         if showsCarryOver { carryOverBanner }
                         if store.tasks.isEmpty { emptyList }
                         else {
-                            taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsReturns: true)
+                            taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsDrops: true)
                                 .taskDragRegion(.unscheduled)
-                            if !store.scheduled.isEmpty { taskSection("시간이 정해진 일", tasks: store.scheduled) }
+                            if !store.scheduled.isEmpty {
+                                taskSection("시간이 정해진 일", tasks: store.scheduled, collapsed: $scheduledCollapsed)
+                            }
                             let done = store.tasks.filter(\.isComplete)
-                            if !done.isEmpty { taskSection("완료", tasks: done) }
+                            if !done.isEmpty { taskSection("완료", tasks: done, collapsed: $completedCollapsed) }
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 20)
@@ -259,24 +266,45 @@ struct PlannerView: View {
         .help(waiting.map(\.title).joined(separator: "\n"))
     }
 
-    private func taskSection(_ title: String, tasks: [DayTask], emptyHint: String? = nil, acceptsReturns: Bool = false) -> some View {
+    private func taskSection(_ title: String, tasks: [DayTask], emptyHint: String? = nil,
+                             acceptsDrops: Bool = false, collapsed: Binding<Bool>? = nil) -> some View {
         VStack(alignment: .leading, spacing: TaskListLayout.rowSpacing) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text("\(tasks.count)").monospacedDigit()
-            }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 5)
-            if tasks.isEmpty, let emptyHint {
-                Text(emptyHint).font(.system(size: 11)).foregroundStyle(.tertiary).padding(6)
+            sectionHeader(title, count: tasks.count, collapsed: collapsed)
+            if collapsed?.wrappedValue != true {
+                if tasks.isEmpty, let emptyHint {
+                    Text(emptyHint).font(.system(size: 11)).foregroundStyle(.tertiary).padding(6)
+                }
+                ForEach(tasks) { task in
+                    TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+                }
+                if acceptsDrops && drag.hoveringUnscheduled, let task = returningTask {
+                    UnscheduledDropCard(task: task, category: store.category(for: task.kind), targeted: drag.returningToList)
+                        .taskDragRegion(.returnCard)
+                        .allowsHitTesting(false)
+                }
             }
-            ForEach(tasks) { task in
-                TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+        }
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ title: String, count: Int, collapsed: Binding<Bool>?) -> some View {
+        let label = HStack(spacing: 4) {
+            if let collapsed {
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(collapsed.wrappedValue ? 0 : 90))
             }
-            if acceptsReturns && drag.hoveringUnscheduled, let task = returningTask {
-                UnscheduledDropCard(task: task, category: store.category(for: task.kind), targeted: drag.returningToList)
-                    .taskDragRegion(.returnCard)
-                    .allowsHitTesting(false)
-            }
+            Text(title)
+            Spacer()
+            Text("\(count)").monospacedDigit()
+        }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 5)
+        if let collapsed {
+            Button { collapsed.wrappedValue.toggle() } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(title) \(count)개")
+                .accessibilityValue(collapsed.wrappedValue ? "접힘" : "펼쳐짐")
+                .help(collapsed.wrappedValue ? "펼치기" : "접기")
+        } else {
+            label
         }
     }
 
@@ -346,6 +374,63 @@ struct PlannerView: View {
 
     private func normalizeDraftKind() {
         if !store.categories.contains(where: { $0.id == draftKind }) { draftKind = store.defaultCategory.id }
+    }
+}
+
+enum TaskListWidth {
+    static let standard = 330.0
+    static let range = 260.0...460.0
+    static func clamped(_ width: Double) -> Double { min(range.upperBound, max(range.lowerBound, width)) }
+}
+
+/// The divider between the list and the timeline, which drags to resize the list.
+private struct TaskListWidthHandle: View {
+    @Binding var width: Double
+    @State private var origin: Double?
+
+    var body: some View {
+        Divider()
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .resizePointer(vertical: false)
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named("planner"))
+                            .onChanged { value in
+                                let start = origin ?? TaskListWidth.clamped(width)
+                                origin = start
+                                width = TaskListWidth.clamped(start + value.translation.width)
+                            }
+                            .onEnded { _ in origin = nil }
+                    )
+                    .help("끌어서 목록 너비 조절")
+                    .accessibilityHidden(true)
+            }
+            .zIndex(1)
+    }
+}
+
+/// Scheduled time split by category.
+private struct CategoryTimeBar: View {
+    let shares: [(category: TaskCategory, minutes: Int)]
+    private var summary: String {
+        shares.isEmpty ? "배치한 시간 없음" : shares.map { "\($0.category.title) \(durationLabel($0.minutes))" }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let total = CGFloat(max(1, shares.reduce(0) { $0 + $1.minutes }))
+            let width = proxy.size.width - CGFloat(max(0, shares.count - 1))
+            HStack(spacing: 1) {
+                ForEach(shares, id: \.category.id) { share in
+                    share.category.color.frame(width: max(2, width * CGFloat(share.minutes) / total))
+                }
+            }
+        }
+        .background(.quaternary)
+        .clipShape(Capsule())
+        .help(summary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("분류별 배치 시간: \(summary)")
     }
 }
 

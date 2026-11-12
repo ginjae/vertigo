@@ -224,6 +224,23 @@ struct PlanningFlowTests {
         }
     }
 
+    @Test func scheduledTimeIsSummedPerCategoryInCategoryOrder() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            #expect(store.scheduledByCategory.isEmpty)
+            for task in [DayTask(title: "일상", duration: 30, kind: .life, startMinute: 480),
+                         DayTask(title: "집중 1", duration: 90, kind: .focus, startMinute: 540),
+                         DayTask(title: "집중 2", duration: 45, kind: .focus, isComplete: true, startMinute: 660),
+                         DayTask(title: "미배치 업무", duration: 60, kind: .work)] {
+                #expect(store.upsert(task))
+            }
+            let shares = store.scheduledByCategory
+            #expect(shares.map(\.category.id) == [.focus, .life])
+            #expect(shares.map(\.minutes) == [135, 30])
+            #expect(shares.reduce(0) { $0 + $1.minutes } == store.scheduledMinutes)
+        }
+    }
+
     @Test func backupsKeepOneCopyPerDayAndOnlyTheNewestWeek() throws {
         try withRepository { repository in
             try repository.backUp(dayKey: "2026-11-01")

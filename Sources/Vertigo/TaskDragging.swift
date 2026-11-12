@@ -13,9 +13,21 @@ enum TaskListLayout {
 enum TimelineLayout {
     static let leadingInset: CGFloat = 66
     static let trailingInset: CGFloat = 24
-    static let completionWidth: CGFloat = 28
-    static let completionSpacing: CGFloat = 8
-    static let cardTrailingInset = trailingInset + completionWidth + completionSpacing
+    static let cardInset: CGFloat = 9
+    static let barWidth: CGFloat = 3
+    static let cardSpacing: CGFloat = 8
+    static let completionHit: CGFloat = 28
+
+    static func blockHeight(_ duration: Int, _ pointsPerMinute: CGFloat) -> CGFloat {
+        CGFloat(duration) * pointsPerMinute - (pointsPerMinute * 60 >= 80 ? 3 : 2)
+    }
+
+    static func completionSize(for height: CGFloat) -> CGFloat { min(18, max(9, height - 5)) }
+
+    /// The completion button is laid over the card here, so its clicks never reach the card's drag or double-click.
+    static func completionCenter(for height: CGFloat) -> CGFloat {
+        cardInset + barWidth + cardSpacing + completionSize(for: height) / 2
+    }
 }
 
 struct TaskDragFramesKey: PreferenceKey {
@@ -34,6 +46,7 @@ extension View {
             }
         }
     }
+
 }
 
 struct TaskDragSession {
@@ -90,7 +103,7 @@ final class TaskDragState {
         if location != point { location = point }
         guard session.dayKey == DayPlan.dayKey(store.selectedDate),
               let task = store.tasks.first(where: { $0.id == session.task.id }) else {
-            setTargets(placement: nil, hovering: false, returning: false)
+            setTargets()
             return
         }
         guard !task.isComplete else {
@@ -101,11 +114,11 @@ final class TaskDragState {
         if let timeline = frames[.timeline],
            frames[.timelineViewport]?.contains(point) == true,
            point.x >= timeline.minX + TimelineLayout.leadingInset,
-           point.x <= timeline.maxX - TimelineLayout.cardTrailingInset,
+           point.x <= timeline.maxX - TimelineLayout.trailingInset,
            point.y >= timeline.minY, point.y <= timeline.maxY {
             let proposed = DayPlan.placement(task, near: (point.y - timeline.minY) / pointsPerMinute,
                                             grabOffset: session.grabOffset, among: store.tasks)
-            setTargets(placement: proposed, hovering: false, returning: false)
+            setTargets(placement: proposed)
             return
         }
 
@@ -121,7 +134,7 @@ final class TaskDragState {
         let hovering = task.startMinute != nil && !task.isComplete &&
             frames[.listViewport]?.contains(point) == true && region.contains(point)
         let returning = hovering && Self.contains(point, in: frames[.returnCard] ?? .zero)
-        setTargets(placement: nil, hovering: hovering, returning: returning)
+        setTargets(hovering: hovering, returning: returning)
     }
 
     @discardableResult
@@ -144,7 +157,7 @@ final class TaskDragState {
         session = nil
         location = nil
         frames.removeValue(forKey: .returnCard)
-        setTargets(placement: nil, hovering: false, returning: false)
+        setTargets()
     }
 
     static func contains(_ point: CGPoint, in frame: CGRect) -> Bool {
@@ -152,7 +165,7 @@ final class TaskDragState {
         return RoundedRectangle(cornerRadius: 8).path(in: frame).contains(point)
     }
 
-    private func setTargets(placement next: TaskPlacement?, hovering: Bool, returning: Bool) {
+    private func setTargets(placement next: TaskPlacement? = nil, hovering: Bool = false, returning: Bool = false) {
         if placement != next { placement = next }
         if hoveringUnscheduled != hovering { hoveringUnscheduled = hovering }
         if returningToList != returning { returningToList = returning }
@@ -254,5 +267,19 @@ struct UnscheduledDropCard: View {
                               style: StrokeStyle(lineWidth: targeted ? 1.5 : 1, dash: [5, 3]))
         }
         .accessibilityLabel("배치할 일로 되돌리기: \(task.title)")
+    }
+}
+
+extension View {
+    /// Shows a resize pointer over drag handles.
+    @ViewBuilder
+    func resizePointer(vertical: Bool) -> some View {
+        if #available(macOS 15, *) {
+            pointerStyle(vertical ? .rowResize : .columnResize)
+        } else {
+            onHover { inside in
+                if inside { (vertical ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push() } else { NSCursor.pop() }
+            }
+        }
     }
 }

@@ -8,45 +8,32 @@ struct DayTimeline: View {
     let edit: (DayTask) -> Void
     let manageCategories: () -> Void
     private let hourHeight: CGFloat = 80
+    private var pointsPerMinute: CGFloat { hourHeight / 60 }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
+        TimelineView(.everyMinute) { context in
+            let nowMinute = Calendar.current.isDateInToday(store.selectedDate) ? DayPlan.minute(context.date) : nil
             VStack(spacing: 0) {
-                HStack {
-                    Text("타임라인").font(.system(size: 14, weight: .bold))
-                    Spacer()
-                    GeometryReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(store.categories) { category in
-                                    HStack(spacing: 5) {
-                                        CategorySymbolView(category: category, size: 11)
-                                        Text(category.title).font(.system(size: 12)).foregroundStyle(.secondary)
-                                    }.fixedSize().help(category.title)
-                                }
-                            }.frame(minWidth: proxy.size.width, alignment: .trailing)
-                        }
-                    }.frame(height: 18)
-                    Button(action: manageCategories) {
-                        Image(systemName: "pencil").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain).controlHover(in: Circle())
-                    .accessibilityLabel("분류 관리").help("분류 관리")
-                }.padding(.horizontal, 24).padding(.vertical, 20)
-
+                header
                 ScrollViewReader { proxy in
                     ScrollView {
                         GeometryReader { geometry in
+                            let cardWidth = max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.trailingInset)
                             ZStack(alignment: .topLeading) {
-                                grid
+                                grid(nowMinute: nowMinute)
                                     .onTapGesture(count: 2, coordinateSpace: .local) { location in
                                         guard location.x >= TimelineLayout.leadingInset,
-                                              location.x <= geometry.size.width - TimelineLayout.cardTrailingInset else { return }
+                                              location.x <= geometry.size.width - TimelineLayout.trailingInset else { return }
                                         let minute = min(1425, max(0, DayPlan.snapped(location.y / hourHeight * 60)))
                                         edit(DayTask(title: "", startMinute: minute))
                                     }
+                                if let nowMinute {
+                                    // Time already spent today sits slightly back.
+                                    Rectangle().fill(Color.primary.opacity(0.035))
+                                        .frame(width: cardWidth, height: CGFloat(nowMinute) * pointsPerMinute)
+                                        .offset(x: TimelineLayout.leadingInset)
+                                        .allowsHitTesting(false)
+                                }
                                 if store.tasks.isEmpty && drag.placement == nil {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
@@ -56,27 +43,27 @@ struct DayTimeline: View {
                                     .padding(16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                                    .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.cardTrailingInset)
+                                    .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.trailingInset)
                                     .offset(y: hourHeight * 9 + 10)
                                     .allowsHitTesting(false)
                                 }
                                 ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
-                                    TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: hourHeight / 60,
-                                                  toggle: { store.toggle(task) }, edit: { edit(task) })
-                                        .frame(width: max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.trailingInset))
-                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) / 60 * hourHeight)
+                                    TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: pointsPerMinute,
+                                                  isCurrent: nowMinute.map { !task.isComplete && task.startMinute! <= $0 && $0 < task.endMinute! } ?? false,
+                                                  edit: { edit(task) })
+                                        .frame(width: cardWidth)
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) * pointsPerMinute)
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
                                 }
                                 if let placement = drag.placement {
-                                    PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: hourHeight / 60)
-                                        .frame(width: max(1, geometry.size.width - TimelineLayout.leadingInset - TimelineLayout.cardTrailingInset),
-                                               height: CGFloat(placement.task.duration) / 60 * hourHeight - 3)
-                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(placement.task.startMinute!) / 60 * hourHeight)
+                                    PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: pointsPerMinute)
+                                        .frame(width: cardWidth)
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(placement.task.startMinute!) * pointsPerMinute)
                                         .allowsHitTesting(false)
                                         .zIndex(3)
                                 }
-                                if Calendar.current.isDateInToday(store.selectedDate) {
-                                    nowLine(context.date, width: geometry.size.width)
+                                if let nowMinute {
+                                    nowLine(nowMinute, width: geometry.size.width).zIndex(4)
                                 }
                             }
                             .frame(height: hourHeight * 24)
@@ -87,9 +74,7 @@ struct DayTimeline: View {
                     }
                     .taskDragRegion(.timelineViewport)
                     .onAppear { scrollToStart(proxy, now: context.date) }
-                    .onChange(of: store.selectedDate) {
-                        scrollToStart(proxy, now: context.date)
-                    }
+                    .onChange(of: store.selectedDate) { scrollToStart(proxy, now: context.date) }
                     .onChange(of: scrollRequest) { scrollToStart(proxy, now: context.date) }
                 }
             }
@@ -98,13 +83,46 @@ struct DayTimeline: View {
         }
     }
 
-    private var grid: some View {
+    private var header: some View {
+        HStack(spacing: 6) {
+            Text("타임라인").font(.system(size: 14, weight: .bold))
+            Spacer()
+            GeometryReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(store.categories) { category in
+                            HStack(spacing: 5) {
+                                CategorySymbolView(category: category, size: 11)
+                                Text(category.title).font(.system(size: 12)).foregroundStyle(.secondary)
+                            }.fixedSize().help(category.title)
+                        }
+                    }.frame(minWidth: proxy.size.width, alignment: .trailing)
+                }
+            }.frame(height: 18)
+            headerButton("pencil", title: "분류 관리", action: manageCategories)
+        }.padding(.leading, 24).padding(.trailing, 18).padding(.vertical, 14)
+    }
+
+    private func headerButton(_ systemImage: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage).font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24).contentShape(Circle())
+        }
+        .buttonStyle(.plain).controlHover(in: Circle())
+        .accessibilityLabel(title).help(title)
+    }
+
+    private func grid(nowMinute: Int?) -> some View {
         VStack(spacing: 0) {
             ForEach(0..<24) { hour in
                 HStack(alignment: .top, spacing: 14) {
                     Text(clockLabel(hour * 60))
                         .font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
-                        .frame(width: 42, alignment: .trailing)
+                        .frame(width: 42, height: 14, alignment: .trailing)
+                        // Centered on its line, like the current-time label that can take its place.
+                        .offset(y: -7)
+                        .opacity(isBesideNow(hour, nowMinute) ? 0 : 1)
                     GeometryReader { proxy in
                         Path { path in
                             path.move(to: .zero)
@@ -116,20 +134,27 @@ struct DayTimeline: View {
                         }.stroke(.quaternary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                     }
                 }
-                .padding(.leading, 10).padding(.trailing, TimelineLayout.cardTrailingInset)
+                .padding(.leading, 10).padding(.trailing, TimelineLayout.trailingInset)
                 .frame(height: hourHeight).id(hour)
             }
         }
         .contentShape(Rectangle())
         .overlay(alignment: .bottomLeading) {
             Text("24:00").font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
-                .frame(width: 52, alignment: .trailing).offset(y: 6)
+                .frame(width: 52, height: 14, alignment: .trailing).offset(y: 7)
+                .opacity(isBesideNow(24, nowMinute) ? 0 : 1)
         }
     }
 
-    private func nowLine(_ now: Date, width: CGFloat) -> some View {
+    /// The red current-time label replaces an hour label it would otherwise cover.
+    private func isBesideNow(_ hour: Int, _ nowMinute: Int?) -> Bool {
+        guard let nowMinute else { return false }
+        return abs(CGFloat(hour * 60 - nowMinute)) * pointsPerMinute < 13
+    }
+
+    private func nowLine(_ minute: Int, width: CGFloat) -> some View {
         HStack(spacing: 8) {
-            Text(clockLabel(DayPlan.minute(now)))
+            Text(clockLabel(minute))
                 .font(.system(size: 10, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(Color.red).frame(width: 48, alignment: .trailing)
             HStack(spacing: 0) {
@@ -137,8 +162,8 @@ struct DayTimeline: View {
                 Rectangle().fill(.red.opacity(0.7)).frame(height: 1)
             }
         }
-        .frame(width: width - TimelineLayout.cardTrailingInset - 4, height: 12)
-        .offset(x: 4, y: CGFloat(DayPlan.minute(now)) / 60 * hourHeight - 6)
+        .frame(width: width - TimelineLayout.trailingInset - 4, height: 12)
+        .offset(x: 4, y: CGFloat(minute) * pointsPerMinute - 6)
         .allowsHitTesting(false)
     }
 
@@ -148,38 +173,26 @@ struct DayTimeline: View {
     }
 }
 
-struct TimelineStatus: View {
-    let drag: TaskDragState
-
-    var body: some View {
-        HStack {
-            if let placement = drag.placement {
-                Text(placement.isValid ? "\(placement.task.timeLabel) · 놓아서 배치" : "다른 일정과 시간이 겹칩니다")
-                    .foregroundStyle(placement.isValid ? Color.accentColor : .red)
-            } else {
-                Text("드래그하여 이동 · 더블클릭하여 수정")
-            }
-            Spacer()
-            Text("00:00–24:00").monospacedDigit()
-        }
-        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-    }
-}
-
 private struct PlacementPreview: View {
     let placement: TaskPlacement
     let category: TaskCategory
     let pointsPerMinute: CGFloat
     @Environment(\.colorScheme) private var colorScheme
     private var color: Color { placement.isValid ? category.textColor(in: colorScheme) : .red }
+    private var height: CGFloat { TimelineLayout.blockHeight(placement.task.duration, pointsPerMinute) }
 
     var body: some View {
         TimelineTaskCard(task: placement.task, category: category, hovering: true, pointsPerMinute: pointsPerMinute,
-                         tint: color, showsCompactTime: true)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                         tint: placement.isValid ? nil : .red)
             .overlay {
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: min(6, height / 3))
                     .strokeBorder(color.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+            }
+            .overlay(alignment: .trailing) {
+                if !placement.isValid && height >= 16 {
+                    Text("시간이 겹쳐 놓을 수 없어요").font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.red).padding(.trailing, 10)
+                }
             }
             .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
             .accessibilityLabel("배치 미리보기: \(placement.task.title), \(placement.task.timeLabel), \(placement.issue ?? "배치 가능")")
@@ -213,28 +226,31 @@ private struct TimelineBlock: View {
     @ObservedObject var store: PlannerStore
     let drag: TaskDragState
     let pointsPerMinute: CGFloat
-    let toggle: () -> Void
+    let isCurrent: Bool
     let edit: () -> Void
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     private var category: TaskCategory { store.category(for: task.kind) }
-    private var height: CGFloat { CGFloat(task.duration) * pointsPerMinute - 3 }
+    private var height: CGFloat { TimelineLayout.blockHeight(task.duration, pointsPerMinute) }
 
     var body: some View {
-        HStack(spacing: TimelineLayout.completionSpacing) {
-            draggableCard.frame(maxWidth: .infinity)
-            TaskCompletionButton(task: task, color: category.textColor(in: colorScheme),
-                                 idleColor: category.textColor(in: colorScheme), idleOpacity: 0.5,
-                                 hitSize: min(TimelineLayout.completionWidth, height), action: toggle)
-                .frame(width: TimelineLayout.completionWidth)
+        ZStack(alignment: .topLeading) {
+            draggableCard
+            TaskCompletionButton(task: task, size: TimelineLayout.completionSize(for: height),
+                                 color: category.textColor(in: colorScheme),
+                                 idleColor: category.textColor(in: colorScheme), idleOpacity: 0.6,
+                                 hitSize: min(TimelineLayout.completionHit, height), action: { store.toggle(task) })
+                .frame(width: TimelineLayout.completionHit, height: height)
+                .offset(x: TimelineLayout.completionCenter(for: height) - TimelineLayout.completionHit / 2)
         }
-        .frame(height: height)
+        .frame(height: height, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(task.title), \(task.timeLabel)")
     }
 
     private var draggableCard: some View {
-        TimelineTaskCard(task: task, category: category, hovering: hovering, pointsPerMinute: pointsPerMinute)
+        TimelineTaskCard(task: task, category: category, hovering: hovering,
+                         pointsPerMinute: pointsPerMinute, isCurrent: isCurrent, showsCompletion: false)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
@@ -243,4 +259,5 @@ private struct TimelineBlock: View {
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }
+
 }
