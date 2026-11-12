@@ -190,6 +190,23 @@ final class PlannerStore: ObservableObject {
         return commit(next, undo: "시간 배치 해제")
     }
 
+    /// Moves an unplaced task in front of another one, or to the end of the unplaced tasks.
+    @discardableResult
+    func reorderUnscheduled(_ id: UUID, before target: UUID?) -> Bool {
+        guard id != target, let task = unscheduled.first(where: { $0.id == id }) else { return false }
+        var next = tasks.filter { $0.id != id }
+        let insertion: Int
+        if let target {
+            guard let index = next.firstIndex(where: { $0.id == target && $0.startMinute == nil && !$0.isComplete }) else { return false }
+            insertion = index
+        } else {
+            insertion = next.lastIndex(where: { $0.startMinute == nil && !$0.isComplete }).map { $0 + 1 } ?? next.count
+        }
+        next.insert(task, at: insertion)
+        guard next != tasks else { return false }
+        return commit(next, undo: "순서 변경")
+    }
+
     /// Keeps the time when the other day has room for it; otherwise the task waits there unplaced.
     @discardableResult
     func move(_ id: UUID, to date: Date) -> Bool {

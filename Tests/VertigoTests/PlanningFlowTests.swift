@@ -131,6 +131,30 @@ struct PlanningFlowTests {
         }
     }
 
+    @Test func reorderingMovesOnlyUnplacedTasks() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let placed = DayTask(title: "배치된 일", startMinute: 540)
+            let done = DayTask(title: "끝낸 일", isComplete: true)
+            let tasks = ["첫째", "둘째", "셋째"].map { DayTask(title: $0) }
+            for task in [tasks[0], placed, tasks[1], done, tasks[2]] { #expect(store.upsert(task)) }
+
+            #expect(store.reorderUnscheduled(tasks[2].id, before: tasks[0].id))
+            #expect(store.unscheduled.map(\.id) == [tasks[2].id, tasks[0].id, tasks[1].id])
+            #expect(store.reorderUnscheduled(tasks[2].id, before: nil))
+            #expect(store.unscheduled.map(\.id) == [tasks[0].id, tasks[1].id, tasks[2].id])
+            // Placed and finished tasks have no position in this list.
+            for (id, target) in [(placed.id, tasks[0].id), (done.id, nil), (tasks[0].id, placed.id),
+                                 (tasks[0].id, done.id), (tasks[0].id, tasks[0].id), (tasks[2].id, nil)] as [(UUID, UUID?)] {
+                #expect(!store.reorderUnscheduled(id, before: target))
+            }
+            #expect(store.tasks.count == 5)
+            #expect(store.scheduled == [placed])
+            let saved = try repository.load()
+            #expect(saved == store.data)
+        }
+    }
+
     @Test func undoAndRedoRestoreTheSavedPlanOneChangeAtATime() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])

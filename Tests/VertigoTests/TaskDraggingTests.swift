@@ -276,6 +276,54 @@ struct TaskDraggingTests {
         }
     }
 
+    @Test func draggingAnUnplacedTaskPastAnotherRowReordersTheList() throws {
+        try withStore { store, drag, repository in
+            let tasks = ["첫째", "둘째", "셋째"].map { DayTask(title: $0) }
+            for task in tasks { #expect(store.upsert(task)) }
+            #expect(store.upsert(DayTask(title: "배치된 일", startMinute: 540)))
+            var frames = targets
+            frames[.unscheduled] = CGRect(x: 16, y: 290, width: 294, height: 140)
+            drag.updateFrames(frames, store: store)
+            @MainActor func measure() {
+                // Rows are 36 points tall and 7 apart, below the section's header.
+                let rows = store.unscheduled.enumerated().map { index, task in
+                    (task.id, CGRect(x: 16, y: 310 + CGFloat(index) * 43, width: 294, height: 36))
+                }
+                drag.updateRowFrames(Dictionary(uniqueKeysWithValues: rows), store: store)
+            }
+            measure()
+
+            // Past the middle of the second row, the first task lands in front of the third.
+            var token = try begin(tasks[0], store: store, drag: drag)
+            drag.move(to: CGPoint(x: 100, y: 380), store: store)
+            #expect(drag.insertion == ListInsertion(before: tasks[2].id))
+            #expect(!drag.hoveringUnscheduled)
+            #expect(drag.end(token, at: CGPoint(x: 100, y: 380), store: store))
+            #expect(store.unscheduled.map(\.id) == [tasks[1].id, tasks[0].id, tasks[2].id])
+            #expect(drag.insertion == nil)
+            measure()
+
+            // Below every row is the end of the unplaced tasks, before placed ones in the saved order.
+            token = try begin(tasks[1], store: store, drag: drag)
+            drag.move(to: CGPoint(x: 100, y: 425), store: store)
+            #expect(drag.insertion == ListInsertion(before: nil))
+            #expect(drag.end(token, at: CGPoint(x: 100, y: 425), store: store))
+            #expect(store.unscheduled.map(\.id) == [tasks[0].id, tasks[2].id, tasks[1].id])
+            #expect(store.scheduled.count == 1)
+            measure()
+
+            // A drop where the task already sits, or outside the section, moves nothing.
+            for point in [CGPoint(x: 100, y: 425), CGPoint(x: 100, y: 415), CGPoint(x: 100, y: 500), CGPoint(x: 10, y: 330)] {
+                token = try begin(tasks[1], store: store, drag: drag)
+                drag.move(to: point, store: store)
+                #expect(drag.insertion == nil)
+                #expect(!drag.end(token, at: point, store: store))
+            }
+            #expect(store.unscheduled.map(\.id) == [tasks[0].id, tasks[2].id, tasks[1].id])
+            #expect(try repository.load() == store.data)
+        }
+    }
+
     @Test func cancelledOrPreviousSessionsCannotCommitOrClearTheNextDrag() throws {
         try withStore { store, drag, _ in
             let task = DayTask(title: "취소와 재시도")

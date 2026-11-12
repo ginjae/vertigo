@@ -37,6 +37,13 @@ struct TaskDragFramesKey: PreferenceKey {
     }
 }
 
+struct TaskRowFramesKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] { [:] }
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 extension View {
     func taskDragRegion(_ region: TaskDragRegion) -> some View {
         background {
@@ -47,6 +54,13 @@ extension View {
         }
     }
 
+    func taskRowFrame(_ id: UUID) -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: TaskRowFramesKey.self, value: [id: proxy.frame(in: .named("planner"))])
+            }
+        }
+    }
 }
 
 struct TaskDragSession {
@@ -59,6 +73,11 @@ struct TaskDragSession {
     let appearance: TaskCardAppearance
 }
 
+/// Where an unplaced task lands in the list: in front of `before`, or at the end.
+struct ListInsertion: Equatable {
+    let before: UUID?
+}
+
 /// Each view redraws only for the properties it reads, so the pointer moving redraws just the preview.
 @MainActor
 @Observable
@@ -68,7 +87,9 @@ final class TaskDragState {
     private(set) var placement: TaskPlacement?
     private(set) var returningToList = false
     private(set) var hoveringUnscheduled = false
+    private(set) var insertion: ListInsertion?
     @ObservationIgnored private(set) var frames: [TaskDragRegion: CGRect] = [:]
+    @ObservationIgnored private(set) var rowFrames: [UUID: CGRect] = [:]
     let pointsPerMinute: CGFloat = 80.0 / 60
 
     var taskID: UUID? { session?.task.id }
@@ -98,6 +119,12 @@ final class TaskDragState {
         if let location { move(to: location, store: store) }
     }
 
+    func updateRowFrames(_ next: [UUID: CGRect], store: PlannerStore) {
+        guard rowFrames != next else { return }
+        rowFrames = next
+        if let location { move(to: location, store: store) }
+    }
+
     func move(to point: CGPoint, store: PlannerStore) {
         guard let session else { return }
         if location != point { location = point }
@@ -122,6 +149,11 @@ final class TaskDragState {
             return
         }
 
+        if task.startMinute == nil {
+            setTargets(insertion: listInsertion(for: task, at: point, store: store))
+            return
+        }
+
         var region = frames[.unscheduled] ?? .zero
         if let card = frames[.returnCard] {
             region = region.union(card)
@@ -131,8 +163,7 @@ final class TaskDragState {
                                       width: region.width, height: TaskListLayout.returnCardHeight)
             region = region.union(expectedCard)
         }
-        let hovering = task.startMinute != nil && !task.isComplete &&
-            frames[.listViewport]?.contains(point) == true && region.contains(point)
+        let hovering = frames[.listViewport]?.contains(point) == true && region.contains(point)
         let returning = hovering && Self.contains(point, in: frames[.returnCard] ?? .zero)
         setTargets(hovering: hovering, returning: returning)
     }
@@ -143,6 +174,7 @@ final class TaskDragState {
         defer { cancel(sessionID) }
         move(to: point, store: store)
         if returningToList { return store.returnToUnscheduled(session.task.id) }
+        if let insertion { return store.reorderUnscheduled(session.task.id, before: insertion.before) }
         if let placement, placement.isValid {
             return store.schedule(session.task.id, at: placement.task.startMinute)
         }
@@ -165,10 +197,27 @@ final class TaskDragState {
         return RoundedRectangle(cornerRadius: 8).path(in: frame).contains(point)
     }
 
-    private func setTargets(placement next: TaskPlacement? = nil, hovering: Bool = false, returning: Bool = false) {
+    /// The row the pointer has passed decides the new position; a drop where the task already sits is no move.
+    private func listInsertion(for task: DayTask, at point: CGPoint, store: PlannerStore) -> ListInsertion? {
+        guard frames[.listViewport]?.contains(point) == true,
+              let region = frames[.unscheduled],
+              region.insetBy(dx: 0, dy: -TaskListLayout.rowSpacing).contains(point) else { return nil }
+        let rows = store.unscheduled
+        guard let current = rows.firstIndex(where: { $0.id == task.id }) else { return nil }
+        let target = rows.first { row in
+            guard row.id != task.id, let frame = rowFrames[row.id] else { return false }
+            return frame.midY > point.y
+        }
+        let following = current + 1 < rows.count ? rows[current + 1].id : nil
+        return target?.id == following ? nil : ListInsertion(before: target?.id)
+    }
+
+    private func setTargets(placement next: TaskPlacement? = nil, hovering: Bool = false, returning: Bool = false,
+                            insertion nextInsertion: ListInsertion? = nil) {
         if placement != next { placement = next }
         if hoveringUnscheduled != hovering { hoveringUnscheduled = hovering }
         if returningToList != returning { returningToList = returning }
+        if insertion != nextInsertion { insertion = nextInsertion }
     }
 }
 

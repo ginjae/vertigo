@@ -37,6 +37,7 @@ struct PlannerView: View {
         }
         .coordinateSpace(name: "planner")
         .onPreferenceChange(TaskDragFramesKey.self) { drag.updateFrames($0, store: store) }
+        .onPreferenceChange(TaskRowFramesKey.self) { drag.updateRowFrames($0, store: store) }
         .overlay(alignment: .topLeading) { TaskDragPreview(store: store, drag: drag).allowsHitTesting(false) }
         .onExitCommand { drag.reset() }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -275,7 +276,13 @@ struct PlannerView: View {
                     Text(emptyHint).font(.system(size: 11)).foregroundStyle(.tertiary).padding(6)
                 }
                 ForEach(tasks) { task in
-                    TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+                    let row = TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+                    if acceptsDrops {
+                        row.taskRowFrame(task.id)
+                            .overlay { ReorderMark(drag: drag, row: task.id, isLast: task.id == tasks.last?.id) }
+                    } else {
+                        row
+                    }
                 }
                 if acceptsDrops && drag.hoveringUnscheduled, let task = returningTask {
                     UnscheduledDropCard(task: task, category: store.category(for: task.kind), targeted: drag.returningToList)
@@ -431,6 +438,28 @@ private struct CategoryTimeBar: View {
         .help(summary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("분류별 배치 시간: \(summary)")
+    }
+}
+
+/// The line that shows where a dragged, unplaced task will land.
+private struct ReorderMark: View {
+    let drag: TaskDragState
+    let row: UUID
+    let isLast: Bool
+
+    var body: some View {
+        let insertion = drag.insertion
+        let above = insertion?.before == row
+        let below = insertion != nil && insertion?.before == nil && isLast
+        Color.clear
+            .overlay(alignment: above ? .top : .bottom) {
+                if above || below {
+                    Capsule().fill(Color.accentColor).frame(height: 2)
+                        .offset(y: (above ? -1 : 1) * (TaskListLayout.rowSpacing / 2 + 1))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
