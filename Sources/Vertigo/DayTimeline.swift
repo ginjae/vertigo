@@ -3,6 +3,8 @@ import SwiftUI
 struct DayTimeline: View {
     @ObservedObject var store: PlannerStore
     @ObservedObject var drag: TaskDragState
+    /// Changes whenever the timeline should return to the current time, even on the same day.
+    let scrollRequest: Int
     let edit: (DayTask) -> Void
     let manageCategories: () -> Void
     private let hourHeight: CGFloat = 80
@@ -88,6 +90,7 @@ struct DayTimeline: View {
                     .onChange(of: store.selectedDate) {
                         scrollToStart(proxy, now: context.date)
                     }
+                    .onChange(of: scrollRequest) { scrollToStart(proxy, now: context.date) }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))

@@ -1,19 +1,47 @@
+import Combine
 import SwiftUI
 
 @main
 struct VertigoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = PlannerStore()
+    @StateObject private var actions = PlannerActions()
 
     var body: some Scene {
         Window("Vertigo", id: "planner") {
-            PlannerView(store: store)
+            PlannerView(store: store, actions: actions)
                 .frame(minWidth: 840, minHeight: 560)
         }
         .defaultSize(width: 1100, height: 820)
         .windowToolbarStyle(.unified)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
+        .commands { PlannerCommands(actions: actions) }
+    }
+}
+
+enum PlannerAction {
+    case newTask, today, previousDay, nextDay, manageFixedTasks, manageCategories
+}
+
+/// Carries menu commands to the planner window, which ignores them while a sheet is open.
+@MainActor
+final class PlannerActions: ObservableObject {
+    let requests = PassthroughSubject<PlannerAction, Never>()
+}
+
+struct PlannerCommands: Commands {
+    let actions: PlannerActions
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("새 할 일") { actions.requests.send(.newTask) }.keyboardShortcut("n")
+        }
+        CommandMenu("계획") {
+            Button("오늘") { actions.requests.send(.today) }.keyboardShortcut("t")
+            Button("이전 날") { actions.requests.send(.previousDay) }.keyboardShortcut("[")
+            Button("다음 날") { actions.requests.send(.nextDay) }.keyboardShortcut("]")
+            Divider()
+            Button("고정 할 일 관리…") { actions.requests.send(.manageFixedTasks) }
+            Button("분류 관리…") { actions.requests.send(.manageCategories) }
         }
     }
 }

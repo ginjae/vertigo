@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlannerView: View {
     @ObservedObject var store: PlannerStore
+    let actions: PlannerActions
     @State private var draftTitle = ""
     @State private var draftDuration = 30
     @State private var draftKind = TaskKind.focus
@@ -12,8 +13,13 @@ struct PlannerView: View {
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
     @StateObject private var drag = TaskDragState()
+    @State private var scrollRequest = 0
     @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
     @Environment(\.undoManager) private var undoManager
+
+    private var isBusy: Bool {
+        editor != nil || showingFixedTasks || showingCategories || store.message != nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,12 +28,8 @@ struct PlannerView: View {
             HStack(spacing: 0) {
                 taskList.frame(width: 330)
                 Divider()
-                DayTimeline(store: store, drag: drag, edit: { editor = $0 }, manageCategories: {
-                    newTaskFocused = false
-                    showingCalendar = false
-                    drag.reset()
-                    showingCategories = true
-                })
+                DayTimeline(store: store, drag: drag, scrollRequest: scrollRequest,
+                            edit: { editor = $0 }, manageCategories: showCategories)
             }
             Divider()
             HStack(spacing: 0) {
@@ -50,29 +52,23 @@ struct PlannerView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
             ToolbarItem {
-                ActionButton(title: "고정 할 일 관리", systemImage: "pin") {
-                    newTaskFocused = false
-                    showingCalendar = false
-                    drag.reset()
-                    showingFixedTasks = true
-                }
-                .help("반복할 요일과 시간 관리")
+                ActionButton(title: "고정 할 일 관리", systemImage: "pin", action: showFixedTasks)
+                    .help("반복할 요일과 시간 관리")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 Button("이전 날", systemImage: "chevron.left") { store.stepDay(-1) }
-                    .labelStyle(.iconOnly).help("이전 날")
+                    .labelStyle(.iconOnly).help("이전 날 (⌘[)")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
-                Button { store.selectedDate = Calendar.current.startOfDay(for: .now) } label: {
-                    Text("오늘").frame(minWidth: 36)
-                }
+                Button(action: goToToday) { Text("오늘").frame(minWidth: 36) }
+                    .help("오늘의 현재 시각으로 이동 (⌘T)")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 Button("다음 날", systemImage: "chevron.right") { store.stepDay(1) }
-                    .labelStyle(.iconOnly).help("다음 날")
+                    .labelStyle(.iconOnly).help("다음 날 (⌘])")
             }
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
@@ -114,6 +110,7 @@ struct PlannerView: View {
         }
         .onChange(of: draftKind) { focusNewTask() }
         .onChange(of: drag.session?.id) { if drag.session == nil { focusNewTask() } }
+        .onReceive(actions.requests) { perform($0) }
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focusNewTask() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in focusNewTask() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
@@ -305,6 +302,37 @@ struct PlannerView: View {
         Task { @MainActor in
             (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager?.removeAllActions()
         }
+    }
+
+    private func perform(_ action: PlannerAction) {
+        guard !isBusy else { return }
+        switch action {
+        case .newTask: showingCalendar = false; focusNewTask()
+        case .today: goToToday()
+        case .previousDay: store.stepDay(-1)
+        case .nextDay: store.stepDay(1)
+        case .manageFixedTasks: showFixedTasks()
+        case .manageCategories: showCategories()
+        }
+    }
+
+    private func goToToday() {
+        store.selectedDate = Calendar.current.startOfDay(for: .now)
+        scrollRequest += 1
+    }
+
+    private func showFixedTasks() {
+        newTaskFocused = false
+        showingCalendar = false
+        drag.reset()
+        showingFixedTasks = true
+    }
+
+    private func showCategories() {
+        newTaskFocused = false
+        showingCalendar = false
+        drag.reset()
+        showingCategories = true
     }
 
     private func focusNewTask() {
