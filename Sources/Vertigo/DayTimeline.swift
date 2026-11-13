@@ -166,6 +166,15 @@ struct DayTimeline: View {
             }
         }
         .contentShape(Rectangle())
+        .overlay {
+            GeometryReader { proxy in
+                Path { path in
+                    path.move(to: CGPoint(x: TimelineLayout.leadingInset, y: proxy.size.height))
+                    path.addLine(to: CGPoint(x: proxy.size.width - TimelineLayout.trailingInset, y: proxy.size.height))
+                }.stroke(.quaternary, lineWidth: 1)
+            }
+            .allowsHitTesting(false)
+        }
         .overlay(alignment: .bottomLeading) {
             Text("24:00").font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                 .frame(width: 52, height: 14, alignment: .trailing).offset(y: 7)
