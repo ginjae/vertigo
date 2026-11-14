@@ -200,7 +200,7 @@ enum DayPlan {
 
     static func freeStart(for task: DayTask, closestTo wanted: Double, among tasks: [DayTask]) -> Int? {
         guard let origin = task.startMinute else { return nil }
-        return stride(from: 15, through: snapReach, by: 15)
+        let candidates: [Int] = stride(from: 15, through: snapReach, by: 15)
             .flatMap { [origin + $0, origin - $0] }
             .filter { $0 >= 0 && $0 + task.duration <= 1440 }
             .sorted {
@@ -208,11 +208,17 @@ enum DayPlan {
                 // An exact tie lands after the block in the way.
                 return first != second ? first < second : $0 > $1
             }
-            .first { start in
-                var moved = task
-                moved.startMinute = start
-                return (try? validate(moved, among: tasks)) != nil
+        for start in candidates {
+            var moved = task
+            moved.startMinute = start
+            do {
+                try validate(moved, among: tasks)
+                return start
+            } catch {
+                continue
             }
+        }
+        return nil
     }
 
     /// The longest a block can last from its start before the next block or midnight.
