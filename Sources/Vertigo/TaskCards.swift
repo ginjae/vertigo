@@ -84,7 +84,7 @@ struct TimelineTaskCard: View {
                         .strikethrough(task.isComplete).lineLimit(1)
                         .foregroundStyle(tint ?? (task.isComplete ? Color.secondary : Color.primary))
                     if !twoLines {
-                        Text(task.timeLabel).font(.system(size: min(11, titleSize))).monospacedDigit()
+                        Text(task.timeLabel + " · " + durationLabel(task.duration)).font(.system(size: min(11, titleSize))).monospacedDigit()
                             .foregroundStyle(tint ?? Color.secondary).fixedSize()
                     }
                 }
