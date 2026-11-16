@@ -37,11 +37,12 @@ struct EditorFieldRow<Content: View>: View {
         .padding(.horizontal, ControlLayout.fieldInset)
         .frame(minHeight: ControlLayout.fieldHeight)
         .accessibilityElement(children: .contain)
+        .transition(.opacity)
     }
 }
 
 struct EditorFieldDivider: View {
-    var body: some View { Divider().padding(.horizontal, ControlLayout.fieldInset) }
+    var body: some View { Divider().padding(.horizontal, ControlLayout.fieldInset).transition(.opacity) }
 }
 
 struct EditorValidationNotice: View {
@@ -60,12 +61,14 @@ struct EditorValidationNotice: View {
         .background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.orange.opacity(0.16)))
         .accessibilityElement(children: .combine)
+        .transition(.opacity.combined(with: .offset(y: 4)))
     }
 }
 
 private struct ControlHover<HoverShape: Shape>: ViewModifier {
     let shape: HoverShape
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     func body(content: Content) -> some View {
@@ -76,6 +79,8 @@ private struct ControlHover<HoverShape: Shape>: ViewModifier {
             }
             .contentShape(shape)
             .onHover { hovering = $0 }
+            .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: hovering)
+            .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: isEnabled)
     }
 }
 
@@ -163,6 +168,7 @@ struct TaskCompletionButton: View {
     var hitSize: CGFloat?
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     private var highlighted: Bool { isEnabled && hovering }
@@ -171,6 +177,7 @@ struct TaskCompletionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .font(.system(size: size, weight: weight))
                 .foregroundStyle(task.isComplete || highlighted ? color : idleColor)
                 .opacity(task.isComplete || highlighted ? 1 : idleOpacity)
@@ -179,8 +186,10 @@ struct TaskCompletionButton: View {
                 .overlay(Circle().strokeBorder(color.opacity(highlighted ? 0.65 : 0), lineWidth: 1))
                 .frame(width: targetSize, height: targetSize)
                 .contentShape(Circle())
+                .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: task.isComplete)
+                .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: highlighted)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietPressStyle())
         .onHover { hovering = $0 }
         .accessibilityLabel(task.isComplete ? "완료 취소: \(task.title)" : "완료: \(task.title)")
         .help(task.isComplete ? "완료 취소" : "완료로 표시")
@@ -247,15 +256,19 @@ struct TaskKindPicker: View {
 struct CategorySymbolView: View {
     let category: TaskCategory
     var size: CGFloat = 12
+    var tint: Color?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Image(systemName: category.symbol.rawValue)
+            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .symbolRenderingMode(.monochrome)
             .font(.system(size: size, weight: .medium))
-            .foregroundStyle(category.textColor(in: colorScheme))
+            .foregroundStyle(tint ?? category.textColor(in: colorScheme))
             .frame(width: size + 2, height: size + 2)
             .accessibilityHidden(true)
+            .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: category.symbol)
     }
 }
 

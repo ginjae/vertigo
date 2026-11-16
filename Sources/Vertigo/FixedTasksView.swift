@@ -6,6 +6,7 @@ struct FixedTasksView: View {
     @State private var deleting: FixedTask?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -28,6 +29,8 @@ struct FixedTasksView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .quietEntrance()
+                .transition(.opacity)
             } else {
                 List {
                     ForEach(store.fixedTasks) { task in
@@ -55,12 +58,15 @@ struct FixedTasksView: View {
                         }
                         .padding(.vertical, 10)
                         .accessibilityElement(children: .contain)
+                        .transition(.opacity)
                     }
                 }
                 .listStyle(.inset).scrollContentBackground(.hidden)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
                 .padding(.horizontal, ControlLayout.sheetInset).padding(.bottom, ControlLayout.sheetInset)
+                .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.fixedTasks)
+                .transition(.opacity)
             }
 
             Divider()
@@ -79,6 +85,9 @@ struct FixedTasksView: View {
         .frame(width: 720, height: 480)
         .controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
+        .quietEntrance()
+        .respectsReducedMotion()
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.fixedTasks.isEmpty)
         .sheet(item: $editor) { task in FixedTaskEditor(store: store, original: task) }
         // Deleting reaches every coming day, so it asks first.
         .confirmationDialog("‘\(deleting?.title ?? "")’ 고정 할 일을 삭제할까요?", isPresented: Binding(
@@ -107,6 +116,7 @@ private struct FixedTaskEditor: View {
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: PlannerStore, original: FixedTask) {
         self.store = store
@@ -152,10 +162,12 @@ private struct FixedTaskEditor: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, ControlLayout.fieldInset).padding(.bottom, 10)
+                    .transition(.opacity)
                 }
                 EditorFieldDivider()
                 TaskScheduleFields(task: $draft, store: store)
             }
+            .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: repeatEveryDay)
             if let errorText {
                 EditorValidationNotice(message: errorText)
             }
@@ -169,6 +181,9 @@ private struct FixedTaskEditor: View {
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
+        .quietEntrance()
+        .respectsReducedMotion()
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
         .onAppear { titleFocused = true }
         .onChange(of: draft) { errorText = nil }
         .onChange(of: repeatEveryDay) { errorText = nil }

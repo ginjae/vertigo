@@ -7,6 +7,7 @@ struct TaskEditor: View {
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: PlannerStore, original: DayTask) {
         self.store = store
@@ -41,6 +42,9 @@ struct TaskEditor: View {
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
+        .quietEntrance()
+        .respectsReducedMotion()
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
         .onAppear { titleFocused = true }
         .onChange(of: task) { errorText = nil }
     }
@@ -56,6 +60,7 @@ struct TaskEditor: View {
 struct TaskScheduleFields: View {
     @Binding var task: DayTask
     @ObservedObject var store: PlannerStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -71,7 +76,12 @@ struct TaskScheduleFields: View {
             EditorFieldDivider()
             EditorFieldRow(title: "시간 배치") {
                 Toggle("시간 배치", isOn: Binding(
-                    get: { task.startMinute != nil }, set: { task.startMinute = $0 ? 9 * 60 : nil }
+                    get: { task.startMinute != nil },
+                    set: { scheduled in
+                        withAnimation(PlannerMotion.layout(reduceMotion: reduceMotion)) {
+                            task.startMinute = scheduled ? 9 * 60 : nil
+                        }
+                    }
                 )).labelsHidden().toggleStyle(.switch)
             }
             if let start = task.startMinute {
@@ -85,6 +95,7 @@ struct TaskScheduleFields: View {
                 EditorFieldDivider()
                 EditorFieldRow(title: "종료 시간") {
                     Text(clockLabel(start + task.duration)).monospacedDigit()
+                        .animatedNumber(value: start + task.duration)
                 }.foregroundStyle(.secondary)
             }
         }

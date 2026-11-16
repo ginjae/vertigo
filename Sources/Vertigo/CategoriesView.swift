@@ -5,6 +5,7 @@ struct CategoriesView: View {
     @State private var editor: TaskCategory?
     @State private var deleting: TaskCategory?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,12 +39,14 @@ struct CategoriesView: View {
                     }
                     .padding(.vertical, 8)
                     .accessibilityElement(children: .contain)
+                    .transition(.opacity)
                 }
             }
             .listStyle(.inset).scrollContentBackground(.hidden)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
             .padding(.horizontal, ControlLayout.sheetInset).padding(.bottom, ControlLayout.sheetInset)
+            .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.categories)
 
             Divider()
             HStack(spacing: 20) {
@@ -55,6 +58,8 @@ struct CategoriesView: View {
         }
         .frame(width: 620, height: 400).controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
+        .quietEntrance()
+        .respectsReducedMotion()
         .sheet(item: $editor) { category in CategoryEditor(store: store, original: category) }
         .sheet(item: $deleting) { category in CategoryDeletion(store: store, original: category) }
     }
@@ -67,6 +72,7 @@ private struct CategoryEditor: View {
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let palette = ["#8C5CAD", "#3D66D1", "#4A8A6E", "#139BA5", "#D38231", "#CF647C", "#B39729", "#6B7280"]
     private var existing: Bool { store.categories.contains { $0.id == original.id } }
@@ -105,10 +111,16 @@ private struct CategoryEditor: View {
                         } label: {
                             Circle().fill(TaskCategory.color(hex: hex))
                                 .frame(width: 22, height: 22)
-                                .overlay { if draft.colorHex == hex { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) } }
+                                .overlay {
+                                    if draft.colorHex == hex {
+                                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(.white).transition(.opacity)
+                                    }
+                                }
                                 .padding(3)
+                                .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: draft.colorHex == hex)
                         }
-                        .buttonStyle(.plain).controlHover(in: Circle())
+                        .buttonStyle(QuietPressStyle()).controlHover(in: Circle())
                         .accessibilityLabel("분류 색상 \(hex)")
                         .accessibilityValue(draft.colorHex == hex ? "선택됨" : "선택 안 됨")
                     }
@@ -126,6 +138,7 @@ private struct CategoryEditor: View {
             .padding(10)
             .background(draft.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(draft.color.opacity(0.2)))
+            .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: draft.colorHex)
             if let errorText { EditorValidationNotice(message: errorText) }
             HStack {
                 Spacer()
@@ -136,6 +149,9 @@ private struct CategoryEditor: View {
         }
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true).controlSize(.regular)
+        .quietEntrance()
+        .respectsReducedMotion()
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
         .onAppear { titleFocused = true }
         .onChange(of: draft) { errorText = nil }
     }
@@ -152,6 +168,7 @@ private struct CategoryDeletion: View {
     @State private var replacement: TaskKind
     @State private var errorText: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: PlannerStore, original: TaskCategory) {
         self.store = store
@@ -186,5 +203,8 @@ private struct CategoryDeletion: View {
         }
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true).controlSize(.regular)
+        .quietEntrance()
+        .respectsReducedMotion()
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
     }
 }

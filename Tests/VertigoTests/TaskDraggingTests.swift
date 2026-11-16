@@ -235,20 +235,47 @@ struct TaskDraggingTests {
         }
     }
 
-    @Test func droppingOverABlockSlidesToTheShownFreeTime() throws {
+    @Test func droppingOverABlockKeepsTheShownConflictAndDoesNotSave() throws {
         try withStore { store, drag, repository in
             let fixed = DayTask(title: "기존 일정", duration: 60, startMinute: 600)
             let task = DayTask(title: "옮길 일")
             #expect(store.upsert(fixed))
             #expect(store.upsert(task))
             let token = try begin(task, store: store, drag: drag)
-            // y = 220 is 10:15, the middle of the block, so the drop lands right after it.
+            let before = store.data
+            // y = 220 is 10:15, so the preview stays there despite free time at 11:00.
             let point = CGPoint(x: 600, y: 220)
             drag.move(to: point, store: store)
+            #expect(drag.placement?.task.startMinute == 615)
+            #expect(drag.placement?.isValid == false)
+            #expect(!drag.end(token, at: point, store: store))
+            #expect(store.data == before)
+            #expect(try repository.load() == before)
+        }
+    }
+
+    @Test func timelineDragFollowsOccupiedTimeThenRecoversAtFreeTime() throws {
+        try withStore { store, drag, repository in
+            let fixed = DayTask(title: "기존 일정", duration: 60, startMinute: 600)
+            let task = DayTask(title: "옮길 일", duration: 30, startMinute: 690)
+            #expect(store.upsert(fixed))
+            #expect(store.upsert(task))
+            let block = CGRect(x: 396, y: 320, width: 680, height: 38)
+            let token = try begin(task, store: store, drag: drag, frame: block,
+                                  point: CGPoint(x: 500, y: 340), timeBlock: true)
+            let before = store.data
+            drag.move(to: CGPoint(x: 600, y: 240), store: store)
+            #expect(drag.placement?.task.startMinute == 615)
+            #expect(drag.placement?.isValid == false)
+            #expect(drag.previewFrame == block.offsetBy(dx: 100, dy: -100))
+            #expect(store.data == before)
+
+            let free = CGPoint(x: 600, y: 300)
+            drag.move(to: free, store: store)
             #expect(drag.placement?.task.startMinute == 660)
             #expect(drag.placement?.isValid == true)
-            #expect(drag.end(token, at: point, store: store))
-            #expect(store.scheduled.map(\.startMinute) == [600, 660])
+            #expect(drag.end(token, at: free, store: store))
+            #expect(store.scheduled.first { $0.id == task.id }?.startMinute == 660)
             #expect(try repository.load() == store.data)
         }
     }

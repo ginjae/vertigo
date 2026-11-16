@@ -175,10 +175,7 @@ enum DayPlan {
 
     static func snapped(_ minute: Double) -> Int { Int((minute / 15).rounded()) * 15 }
 
-    /// How far a drop may slide to reach free time before it is refused.
-    static let snapReach = 120
-
-    /// Preview and drop share one snapped, day-bounded proposal.
+    /// Follow the grabbed time even over occupied slots; validation supplies the red warning.
     static func placement(_ task: DayTask, near minute: Double, grabOffset: Double = 0, among tasks: [DayTask]) -> TaskPlacement {
         var proposed = task
         let wanted = minute - grabOffset
@@ -186,39 +183,9 @@ enum DayPlan {
         do {
             try validate(proposed, among: tasks)
             return TaskPlacement(task: proposed, issue: nil)
-        } catch PlanError.overlap(let title) {
-            // A drop over another block slides to the closest free time instead of failing.
-            if let free = freeStart(for: proposed, closestTo: wanted, among: tasks) {
-                proposed.startMinute = free
-                return TaskPlacement(task: proposed, issue: nil)
-            }
-            return TaskPlacement(task: proposed, issue: PlanError.overlap(title).localizedDescription)
         } catch {
             return TaskPlacement(task: proposed, issue: error.localizedDescription)
         }
-    }
-
-    static func freeStart(for task: DayTask, closestTo wanted: Double, among tasks: [DayTask]) -> Int? {
-        guard let origin = task.startMinute else { return nil }
-        let candidates: [Int] = stride(from: 15, through: snapReach, by: 15)
-            .flatMap { [origin + $0, origin - $0] }
-            .filter { $0 >= 0 && $0 + task.duration <= 1440 }
-            .sorted {
-                let first = abs(Double($0) - wanted), second = abs(Double($1) - wanted)
-                // An exact tie lands after the block in the way.
-                return first != second ? first < second : $0 > $1
-            }
-        for start in candidates {
-            var moved = task
-            moved.startMinute = start
-            do {
-                try validate(moved, among: tasks)
-                return start
-            } catch {
-                continue
-            }
-        }
-        return nil
     }
 
     /// The longest a block can last from its start before the next block or midnight.

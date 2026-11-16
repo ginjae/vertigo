@@ -1,6 +1,8 @@
 import SwiftUI
 
 enum TaskCardAppearance: Equatable {
+    static let dragOpacity = 0.65
+
     case list(hovering: Bool)
     case timeline(hovering: Bool, pointsPerMinute: CGFloat)
 
@@ -18,6 +20,7 @@ struct TaskRowCard: View {
     var toggle: () -> Void = {}
     var edit: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -31,6 +34,7 @@ struct TaskRowCard: View {
                 Spacer(minLength: 8)
                 Text(task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
                     .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                    .animatedNumber(value: task.startMinute == nil ? durationLabel(task.duration) : task.timeLabel)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -42,6 +46,9 @@ struct TaskRowCard: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
         .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+        .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: task.isComplete)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: category.colorHex)
     }
 }
 
@@ -57,6 +64,7 @@ struct TimelineTaskCard: View {
     /// False where an interactive completion button is laid over the same spot.
     var showsCompletion = true
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var height: CGFloat { TimelineLayout.blockHeight(task.duration, pointsPerMinute) }
     private var accent: Color { tint ?? category.color }
@@ -71,13 +79,14 @@ struct TimelineTaskCard: View {
             RoundedRectangle(cornerRadius: 2).fill(accent.opacity(task.isComplete ? 0.45 : 1))
                 .frame(width: TimelineLayout.barWidth).padding(.vertical, min(4, height / 5))
             Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .font(.system(size: completionSize, weight: .light))
                 .foregroundStyle(tone).opacity(!showsCompletion ? 0 : task.isComplete ? 1 : 0.6)
                 .frame(width: TimelineLayout.completionColumnWidth, height: completionSize)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    CategorySymbolView(category: category, size: max(8, titleSize - 2))
+                    CategorySymbolView(category: category, size: max(8, titleSize - 2), tint: tint)
                         .frame(width: TimelineLayout.categoryColumnWidth)
                         .centeredOnFirstTextLine(fontSize: titleSize)
                         .opacity(task.isComplete ? 0.6 : 1)
@@ -102,5 +111,9 @@ struct TimelineTaskCard: View {
         // An opaque base keeps the hour lines from running through the text.
         .background(Color(nsColor: .textBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(tone.opacity(isCurrent ? 0.75 : hovering ? 0.4 : 0.18), lineWidth: isCurrent ? 1.5 : 1))
+        .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: task.isComplete)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: isCurrent)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: category.colorHex)
     }
 }

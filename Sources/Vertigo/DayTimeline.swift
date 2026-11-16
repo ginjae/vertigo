@@ -9,6 +9,7 @@ struct DayTimeline: View {
     let manageCategories: () -> Void
     @AppStorage(TimelineScale.key) private var storedHourHeight = TimelineScale.standard
     @State private var creation: TimeRange?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
 
@@ -54,6 +55,7 @@ struct DayTimeline: View {
                                     .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.trailingInset)
                                     .offset(y: hourHeight * 9 + 10)
                                     .allowsHitTesting(false)
+                                    .quietEntrance()
                                 }
                                 ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
                                     TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: pointsPerMinute,
@@ -62,9 +64,13 @@ struct DayTimeline: View {
                                         .frame(width: cardWidth)
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) * pointsPerMinute)
                                         .zIndex(drag.taskID == task.id ? 2 : 0)
+                                        .transition(.opacity)
                                 }
+                                .animation(drag.session == nil ? PlannerMotion.feedback(reduceMotion: reduceMotion) : nil,
+                                           value: store.tasks.filter { $0.startMinute != nil }.map(\.id))
                                 if let creation {
                                     CreationPreview(start: creation.start, duration: creation.duration)
+                                        .quietEntrance()
                                         .frame(width: cardWidth, height: TimelineLayout.blockHeight(creation.duration, pointsPerMinute))
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(creation.start) * pointsPerMinute)
                                         .allowsHitTesting(false)
@@ -76,13 +82,19 @@ struct DayTimeline: View {
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(placement.task.startMinute!) * pointsPerMinute)
                                         .allowsHitTesting(false)
                                         .zIndex(3)
+                                        .transaction { transaction in
+                                            // Every part of the preview must track this pointer update together.
+                                            transaction.animation = nil
+                                            transaction.disablesAnimations = true
+                                        }
                                 }
                                 if let nowMinute {
-                                    nowLine(nowMinute, width: geometry.size.width).zIndex(4)
+                                    nowLine(nowMinute, width: geometry.size.width).zIndex(4).transition(.opacity)
                                 }
                             }
                             .frame(height: hourHeight * 24)
                             .taskDragRegion(.timeline)
+                            .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: store.selectedDate)
                         }
                         .frame(height: hourHeight * 24)
                         .padding(.top, 12).padding(.bottom, 24)
@@ -91,7 +103,11 @@ struct DayTimeline: View {
                     .taskDragRegion(.timelineViewport)
                     .onAppear { scrollToStart(proxy, now: context.date) }
                     .onChange(of: store.selectedDate) { scrollToStart(proxy, now: context.date) }
-                    .onChange(of: scrollRequest) { scrollToStart(proxy, now: context.date) }
+                    .onChange(of: scrollRequest) {
+                        withAnimation(drag.session == nil ? PlannerMotion.layout(reduceMotion: reduceMotion) : nil) {
+                            scrollToStart(proxy, now: context.date)
+                        }
+                    }
                     .onChange(of: hourHeight) { scrollToStart(proxy, now: context.date) }
                 }
             }
@@ -134,7 +150,7 @@ struct DayTimeline: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24).contentShape(Circle())
         }
-        .buttonStyle(.plain).controlHover(in: Circle())
+        .buttonStyle(QuietPressStyle()).controlHover(in: Circle())
         .accessibilityLabel(title).help(title)
     }
 
@@ -194,6 +210,7 @@ struct DayTimeline: View {
         HStack(spacing: 8) {
             Text(clockLabel(minute))
                 .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                .animatedNumber(value: minute)
                 .foregroundStyle(Color.red).frame(width: 48, alignment: .trailing)
             HStack(spacing: 0) {
                 Circle().fill(.red).frame(width: 5, height: 5)
@@ -203,6 +220,7 @@ struct DayTimeline: View {
         .frame(width: width - TimelineLayout.trailingInset - 4, height: 12)
         .offset(x: 4, y: CGFloat(minute) * pointsPerMinute - 6)
         .allowsHitTesting(false)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: minute)
     }
 
     private func creationGesture(width: CGFloat) -> some Gesture {
@@ -284,6 +302,7 @@ private struct CreationPreview: View {
             Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
             Text("\(clockLabel(start))–\(clockLabel(start + duration)) · \(durationLabel(duration))")
                 .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+                .animatedNumber(value: "\(start):\(duration)")
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color.accentColor)
@@ -318,9 +337,12 @@ private struct PlacementPreview: View {
                 if !placement.isValid && height >= 16 {
                     Text("시간이 겹쳐 놓을 수 없어요").font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.red).padding(.trailing, 10)
+                        .transition(.opacity)
                 }
             }
             .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+            .compositingGroup()
+            .opacity(TaskCardAppearance.dragOpacity)
             .accessibilityLabel("배치 미리보기: \(placement.task.title), \(placement.task.timeLabel), \(placement.issue ?? "배치 가능")")
     }
 }

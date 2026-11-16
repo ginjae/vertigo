@@ -14,11 +14,17 @@ struct PlannerView: View {
     @State private var showingCategories = false
     @State private var drag = TaskDragState()
     @State private var scrollRequest = 0
+    @Namespace private var taskRowSpace
     @AppStorage("taskListWidth") private var listWidth = TaskListWidth.standard
     @AppStorage("scheduledSectionCollapsed") private var scheduledCollapsed = false
     @AppStorage("completedSectionCollapsed") private var completedCollapsed = false
     @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var listAnimation: Animation? {
+        drag.session == nil ? PlannerMotion.layout(reduceMotion: reduceMotion) : nil
+    }
 
     private var isBusy: Bool {
         editor != nil || showingFixedTasks || showingCategories || store.message != nil
@@ -41,6 +47,8 @@ struct PlannerView: View {
         .overlay(alignment: .topLeading) { TaskDragPreview(store: store, drag: drag).allowsHitTesting(false) }
         .onExitCommand { drag.reset() }
         .background(Color(nsColor: .windowBackgroundColor))
+        .quietEntrance()
+        .respectsReducedMotion()
         .toolbar {
             ToolbarItem {
                 ActionButton(title: "고정 할 일 관리", systemImage: "pin", action: showFixedTasks)
@@ -125,17 +133,22 @@ struct PlannerView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             Text(dayTitle).font(.system(size: 21, weight: .semibold)).lineLimit(1)
+                .contentTransition(reduceMotion ? .identity : .opacity)
             if let relativeDay {
                 let today = Calendar.current.isDateInToday(store.selectedDate)
                 Text(relativeDay).font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(today ? Color.accentColor : Color.secondary)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background((today ? Color.accentColor : Color.secondary).opacity(0.12), in: Capsule())
+                    .contentTransition(reduceMotion ? .identity : .opacity)
+                    .transition(.opacity)
             }
             Spacer(minLength: 12)
-            if !store.tasks.isEmpty { summary }
+            if !store.tasks.isEmpty { summary.transition(.opacity) }
         }
         .padding(.horizontal, 24).padding(.vertical, 14)
+        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: store.selectedDate)
+        .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.tasks.isEmpty)
     }
 
     private var dayTitle: String {
@@ -157,11 +170,14 @@ struct PlannerView: View {
             HStack(spacing: 8) {
                 ZStack {
                     Circle().stroke(.quaternary, lineWidth: 3)
-                    Circle().trim(from: 0, to: Double(store.completed) / Double(store.tasks.count))
+                    Circle().trim(from: 0, to: Double(store.completed) / Double(max(1, store.tasks.count)))
                         .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                        .animation(PlannerMotion.progress(reduceMotion: reduceMotion), value: store.completed)
+                        .animation(PlannerMotion.progress(reduceMotion: reduceMotion), value: store.tasks.count)
                 }.frame(width: 18, height: 18)
                 Text("\(store.completed)/\(store.tasks.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
+                    .animatedNumber(value: "\(store.completed)/\(store.tasks.count)")
                 Text("완료").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
@@ -169,6 +185,7 @@ struct PlannerView: View {
             HStack(spacing: 8) {
                 CategoryTimeBar(shares: store.scheduledByCategory).frame(width: 84, height: 6)
                 Text(durationLabel(store.scheduledMinutes)).font(.system(size: 14, weight: .medium)).monospacedDigit()
+                    .animatedNumber(value: store.scheduledMinutes)
                 Text("배치").font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
@@ -211,8 +228,8 @@ struct PlannerView: View {
             GeometryReader { viewport in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if showsCarryOver { carryOverBanner }
-                        if store.tasks.isEmpty { emptyList }
+                        if showsCarryOver { carryOverBanner.transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion)) }
+                        if store.tasks.isEmpty { emptyList.transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion)) }
                         else {
                             taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsDrops: true)
                                 .taskDragRegion(.unscheduled)
@@ -225,6 +242,15 @@ struct PlannerView: View {
                     }
                     .padding(.horizontal, 16).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
+                    .animation(listAnimation, value: store.tasks)
+                    .animation(listAnimation, value: showsCarryOver)
+                    .transaction { transaction in
+                        // Drag hit regions must follow the pointer without interpolating their layout.
+                        if drag.session != nil {
+                            transaction.animation = nil
+                            transaction.disablesAnimations = true
+                        }
+                    }
                 }
                 .taskDragRegion(.listViewport)
             }
@@ -277,6 +303,8 @@ struct PlannerView: View {
                 }
                 ForEach(tasks) { task in
                     let row = TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+                        .matchedGeometryEffect(id: task.id, in: taskRowSpace, properties: .position)
+                        .transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion))
                     if acceptsDrops {
                         row.taskRowFrame(task.id)
                             .overlay { ReorderMark(drag: drag, row: task.id, isLast: task.id == tasks.last?.id) }
@@ -286,11 +314,13 @@ struct PlannerView: View {
                 }
                 if acceptsDrops && drag.hoveringUnscheduled, let task = returningTask {
                     UnscheduledDropCard(task: task, category: store.category(for: task.kind), targeted: drag.returningToList)
+                        .quietEntrance()
                         .taskDragRegion(.returnCard)
                         .allowsHitTesting(false)
                 }
             }
         }
+        .transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion))
     }
 
     @ViewBuilder
@@ -302,11 +332,13 @@ struct PlannerView: View {
             }
             Text(title)
             Spacer()
-            Text("\(count)").monospacedDigit()
+            Text("\(count)").monospacedDigit().animatedNumber(value: count)
         }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 5)
         if let collapsed {
-            Button { collapsed.wrappedValue.toggle() } label: { label.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+            Button {
+                withAnimation(PlannerMotion.layout(reduceMotion: reduceMotion)) { collapsed.wrappedValue.toggle() }
+            } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(QuietPressStyle(pressedScale: 0.995))
                 .accessibilityLabel("\(title) \(count)개")
                 .accessibilityValue(collapsed.wrappedValue ? "접힘" : "펼쳐짐")
                 .help(collapsed.wrappedValue ? "펼치기" : "접기")
@@ -419,6 +451,7 @@ private struct TaskListWidthHandle: View {
 /// Scheduled time split by category.
 private struct CategoryTimeBar: View {
     let shares: [(category: TaskCategory, minutes: Int)]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var summary: String {
         shares.isEmpty ? "배치한 시간 없음" : shares.map { "\($0.category.title) \(durationLabel($0.minutes))" }.joined(separator: " · ")
     }
@@ -430,8 +463,11 @@ private struct CategoryTimeBar: View {
             HStack(spacing: 1) {
                 ForEach(shares, id: \.category.id) { share in
                     share.category.color.frame(width: max(2, width * CGFloat(share.minutes) / total))
+                        .transition(.opacity)
                 }
             }
+            .animation(PlannerMotion.progress(reduceMotion: reduceMotion), value: shares.map(\.minutes))
+            .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: shares.map(\.category.colorHex))
         }
         .background(.quaternary)
         .clipShape(Capsule())
@@ -446,6 +482,7 @@ private struct ReorderMark: View {
     let drag: TaskDragState
     let row: UUID
     let isLast: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let insertion = drag.insertion
@@ -456,10 +493,12 @@ private struct ReorderMark: View {
                 if above || below {
                     Capsule().fill(Color.accentColor).frame(height: 2)
                         .offset(y: (above ? -1 : 1) * (TaskListLayout.rowSpacing / 2 + 1))
+                        .transition(.opacity)
                 }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: above || below)
     }
 }
 

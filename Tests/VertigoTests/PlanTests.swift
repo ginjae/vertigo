@@ -35,14 +35,13 @@ struct PlanTests {
     @Test func placementPreviewAndSavedValidationAgreeOnConflicts() throws {
         let first = DayTask(title: "기존 일정", duration: 60, startMinute: 540)
         let task = DayTask(title: "옮길 일", duration: 30)
-        // A drop over a block slides to the closest free time, which saving accepts too.
-        for (pointer, start) in [(550.0, 510), (580.0, 600), (555.0, 600)] {
-            let slid = DayPlan.placement(task, near: pointer, among: [first])
-            #expect(slid.task.startMinute == start)
-            #expect(slid.isValid)
-            try DayPlan.validate(slid.task, among: [first])
+        // Nearby free time must not pull the preview away from the pointer.
+        for (pointer, start) in [(550.0, 555), (580.0, 585), (555.0, 555)] {
+            let blocked = DayPlan.placement(task, near: pointer, among: [first])
+            #expect(blocked.task.startMinute == start)
+            #expect(!blocked.isValid)
+            #expect(throws: PlanError.overlap("기존 일정")) { try DayPlan.validate(blocked.task, among: [first]) }
         }
-        // With nothing free within reach, the preview and saving both refuse.
         let wall = DayTask(title: "긴 일정", duration: 720, startMinute: 360)
         let blocked = DayPlan.placement(task, near: 720, among: [wall])
         #expect(blocked.task.startMinute == 720)
@@ -64,18 +63,22 @@ struct PlanTests {
         #expect(moved.isValid)
     }
 
-    @Test func slidingStaysInsideTheDayAndWithinReach() {
+    @Test func occupiedSlotsKeepTheProposedTimeAtDayEdgesAndBetweenNeighbors() {
         let morning = DayTask(title: "새벽 일정", duration: 60, startMinute: 0)
         let task = DayTask(title: "옮길 일", duration: 30)
-        // Only the time after the block exists at the start of the day.
-        #expect(DayPlan.placement(task, near: 10, among: [morning]).task.startMinute == 60)
+        let early = DayPlan.placement(task, near: 10, among: [morning])
+        #expect(early.task.startMinute == 15)
+        #expect(!early.isValid)
         let evening = DayTask(title: "밤 일정", duration: 60, startMinute: 1380)
-        #expect(DayPlan.placement(task, near: 1430, among: [evening]).task.startMinute == 1350)
-        // A neighbor fills the closer side, so the drop continues to the next free time.
+        let late = DayPlan.placement(task, near: 1430, among: [evening])
+        #expect(late.task.startMinute == 1410)
+        #expect(late.task.endMinute == 1440)
+        #expect(!late.isValid)
         let first = DayTask(title: "앞 일정", duration: 60, startMinute: 540)
         let second = DayTask(title: "뒤 일정", duration: 60, startMinute: 600)
-        #expect(DayPlan.placement(task, near: 590, among: [first, second]).task.startMinute == 660)
-        #expect(DayPlan.freeStart(for: task, closestTo: 600, among: []) == nil)
+        let between = DayPlan.placement(task, near: 590, among: [first, second])
+        #expect(between.task.startMinute == 585)
+        #expect(!between.isValid)
     }
 
     @Test func resizingStopsAtTheNextBlockMidnightAndTwelveHours() {

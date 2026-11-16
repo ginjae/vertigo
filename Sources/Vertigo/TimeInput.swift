@@ -199,7 +199,7 @@ private struct MinuteInput: View {
                 .font(.system(size: 8, weight: .semibold))
                 .frame(width: 18, height: 12).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietPressStyle())
         .buttonRepeatBehavior(.enabled)
         .controlHover(in: RoundedRectangle(cornerRadius: 3))
         .disabled(increasing ? selection >= mode.range.upperBound : selection <= mode.range.lowerBound)

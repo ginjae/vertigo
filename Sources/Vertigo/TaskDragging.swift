@@ -316,9 +316,15 @@ struct TaskDragPreview: View {
             }
             .frame(width: frame.width, height: frame.height)
             .shadow(color: .black.opacity(0.16), radius: 7, y: 3)
+            .compositingGroup()
+            .opacity(TaskCardAppearance.dragOpacity)
             .position(x: frame.midX, y: frame.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
         }
     }
 }
@@ -328,6 +334,7 @@ struct UnscheduledDropCard: View {
     let category: TaskCategory
     let targeted: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var color: Color { category.textColor(in: colorScheme) }
 
     var body: some View {
@@ -349,6 +356,7 @@ struct UnscheduledDropCard: View {
                               style: StrokeStyle(lineWidth: targeted ? 1.5 : 1, dash: [5, 3]))
         }
         .accessibilityLabel("배치할 일로 되돌리기: \(task.title)")
+        .animation(PlannerMotion.hover(reduceMotion: reduceMotion), value: targeted)
     }
 }
 
