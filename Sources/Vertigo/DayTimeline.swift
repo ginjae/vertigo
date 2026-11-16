@@ -122,6 +122,7 @@ struct DayTimeline: View {
             headerButton("minus.magnifyingglass", title: "타임라인 축소") { zoom(-1) }
                 .disabled(hourHeight <= CGFloat(TimelineScale.steps[0]))
             headerButton("1.magnifyingglass", title: "타임라인 1배 (기본 크기, ⌘0)") { storedHourHeight = TimelineScale.standard }
+                .disabled(hourHeight == CGFloat(TimelineScale.standard))
             headerButton("plus.magnifyingglass", title: "타임라인 확대") { zoom(1) }
                 .disabled(hourHeight >= CGFloat(TimelineScale.steps[TimelineScale.steps.count - 1]))
         }.padding(.leading, 24).padding(.trailing, 18).padding(.vertical, 14)

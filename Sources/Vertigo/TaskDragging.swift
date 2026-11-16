@@ -24,7 +24,10 @@ enum TimelineLayout {
     static let autoScrollZone: CGFloat = 44
 
     static func blockHeight(_ duration: Int, _ pointsPerMinute: CGFloat) -> CGFloat {
-        CGFloat(duration) * pointsPerMinute - (pointsPerMinute * 60 >= 80 ? 3 : 2)
+        let hourHeight = pointsPerMinute * 60
+        // Keep quarter-hour labels readable at the most compact scale.
+        let spacing: CGFloat = hourHeight >= 80 ? 3 : hourHeight < 52 ? 1 : 2
+        return CGFloat(duration) * pointsPerMinute - spacing
     }
 
     static func completionSize(for height: CGFloat) -> CGFloat { min(18, max(9, height - 5)) }
@@ -35,7 +38,7 @@ enum TimelineLayout {
 
 enum TimelineScale {
     static let key = "timelineHourHeight"
-    static let steps: [Double] = [52, 64, 80, 100]
+    static let steps: [Double] = [48, 52, 64, 80, 100]
     static let standard = 64.0
 
     static func nearest(_ value: Double) -> Double {
