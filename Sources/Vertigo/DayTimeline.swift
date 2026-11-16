@@ -388,7 +388,7 @@ private struct TimelineBlock: View {
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
         .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
-        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동, 위·아래 가장자리를 끌어 시작·종료 시간 조절, 더블클릭하여 수정"))
+        .help("\(task.title) · \(task.timeLabel)")
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }
