@@ -16,6 +16,9 @@ enum TimelineLayout {
     static let cardInset: CGFloat = 9
     static let barWidth: CGFloat = 3
     static let cardSpacing: CGFloat = 8
+    /// Keep column centers fixed even when short blocks use smaller glyphs.
+    static let completionColumnWidth: CGFloat = 18
+    static let categoryColumnWidth: CGFloat = 14
     static let completionHit: CGFloat = 28
     /// A drag resting this close to the top or bottom of the visible timeline scrolls it.
     static let autoScrollZone: CGFloat = 44
@@ -27,9 +30,7 @@ enum TimelineLayout {
     static func completionSize(for height: CGFloat) -> CGFloat { min(18, max(9, height - 5)) }
 
     /// The completion button is laid over the card here, so its clicks never reach the card's drag or double-click.
-    static func completionCenter(for height: CGFloat) -> CGFloat {
-        cardInset + barWidth + cardSpacing + completionSize(for: height) / 2
-    }
+    static let completionCenter = cardInset + barWidth + cardSpacing + completionColumnWidth / 2
 }
 
 enum TimelineScale {

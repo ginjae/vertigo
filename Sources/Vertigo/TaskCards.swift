@@ -73,11 +73,12 @@ struct TimelineTaskCard: View {
             Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: completionSize, weight: .light))
                 .foregroundStyle(tone).opacity(!showsCompletion ? 0 : task.isComplete ? 1 : 0.6)
-                .frame(width: completionSize, height: completionSize)
+                .frame(width: TimelineLayout.completionColumnWidth, height: completionSize)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CategorySymbolView(category: category, size: max(8, titleSize - 2))
+                        .frame(width: TimelineLayout.categoryColumnWidth)
                         .centeredOnFirstTextLine(fontSize: titleSize)
                         .opacity(task.isComplete ? 0.6 : 1)
                     Text(task.title).font(.system(size: titleSize, weight: .semibold))

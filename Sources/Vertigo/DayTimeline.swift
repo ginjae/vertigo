@@ -114,13 +114,14 @@ struct DayTimeline: View {
                                 Text(category.title).font(.system(size: 12)).foregroundStyle(.secondary)
                             }.fixedSize().help(category.title)
                         }
-                    }.frame(minWidth: proxy.size.width, alignment: .trailing)
+                    }.frame(minWidth: proxy.size.width, minHeight: 24, alignment: .trailing)
                 }
-            }.frame(height: 18)
+            }.frame(height: 24)
             headerButton("pencil", title: "분류 관리", action: manageCategories)
             Divider().frame(height: 14)
             headerButton("minus.magnifyingglass", title: "타임라인 축소") { zoom(-1) }
                 .disabled(hourHeight <= CGFloat(TimelineScale.steps[0]))
+            headerButton("1.magnifyingglass", title: "타임라인 1배 (기본 크기, ⌘0)") { storedHourHeight = TimelineScale.standard }
             headerButton("plus.magnifyingglass", title: "타임라인 확대") { zoom(1) }
                 .disabled(hourHeight >= CGFloat(TimelineScale.steps[TimelineScale.steps.count - 1]))
         }.padding(.leading, 24).padding(.trailing, 18).padding(.vertical, 14)
@@ -368,7 +369,7 @@ private struct TimelineBlock: View {
                                  idleColor: category.textColor(in: colorScheme), idleOpacity: 0.6,
                                  hitSize: min(TimelineLayout.completionHit, height), action: { store.toggle(task) })
                 .frame(width: TimelineLayout.completionHit, height: height)
-                .offset(x: TimelineLayout.completionCenter(for: height) - TimelineLayout.completionHit / 2)
+                .offset(x: TimelineLayout.completionCenter - TimelineLayout.completionHit / 2)
             if !task.isComplete {
                 resizeHandle(atTop: true)
                 resizeHandle(atTop: false)
@@ -423,7 +424,7 @@ private struct TimelineBlock: View {
                         resizedTask = nil
                     }
             )
-            .padding(.leading, TimelineLayout.completionCenter(for: height) + TimelineLayout.completionHit / 2)
+            .padding(.leading, TimelineLayout.completionCenter + TimelineLayout.completionHit / 2)
             .frame(maxHeight: .infinity, alignment: atTop ? .top : .bottom)
             .accessibilityHidden(true)
     }
