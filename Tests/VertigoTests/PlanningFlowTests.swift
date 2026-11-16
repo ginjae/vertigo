@@ -131,6 +131,65 @@ struct PlanningFlowTests {
         }
     }
 
+    @Test func resizingTheStartSavesBothTimesAsOneUndoableChange() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let fixed = FixedTask(title: "반복 일정", duration: 90, kind: .work, startMinute: 600)
+            #expect(store.upsertFixedTask(fixed))
+            let task = try #require(store.tasks.first { $0.fixedTaskID == fixed.id })
+            let undo = undoManager(for: store)
+            #expect(store.resizeStart(task.id, to: 630))
+            var expected = task
+            expected.startMinute = 630
+            expected.duration = 60
+            expected.fixedTaskID = nil
+            #expect(store.tasks == [expected])
+            #expect(store.fixedTasks == [fixed])
+            #expect(undo.undoActionName == "시작 시간 변경")
+            #expect(try repository.load() == store.data)
+
+            undo.undo()
+            #expect(store.tasks == [task])
+            #expect(!undo.canUndo)
+            #expect(try repository.load() == store.data)
+            undo.redo()
+            #expect(store.tasks == [expected])
+            #expect(try repository.load() == store.data)
+        }
+    }
+
+    @Test func invalidOrUnchangedStartResizesLeaveThePlanAndUndoHistoryAlone() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let previous = DayTask(title: "앞 일정", duration: 60, startMinute: 480)
+            let task = DayTask(title: "조절할 일정", duration: 90, startMinute: 600)
+            let unplaced = DayTask(title: "미배치")
+            let done = DayTask(title: "완료한 일정", isComplete: true, startMinute: 780)
+            for item in [previous, task, unplaced, done] { #expect(store.upsert(item)) }
+            let before = store.data
+            let undo = undoManager(for: store)
+            for start in [600, 525, 601, 690, 705, -15] {
+                #expect(!store.resizeStart(task.id, to: start))
+                #expect(store.data == before)
+                #expect(!undo.canUndo)
+            }
+            #expect(!store.resizeStart(unplaced.id, to: 900))
+            #expect(!store.resizeStart(done.id, to: 795))
+            #expect(!store.resizeStart(UUID(), to: 600))
+            #expect(store.data == before)
+            #expect(!undo.canUndo)
+            #expect(try repository.load() == before)
+
+            // Expanding to the adjacent boundary changes the start and duration together.
+            #expect(store.resizeStart(task.id, to: 540))
+            let resized = try #require(store.tasks.first { $0.id == task.id })
+            #expect(resized.startMinute == 540)
+            #expect(resized.duration == 150)
+            #expect(resized.endMinute == task.endMinute)
+            #expect(try repository.load() == store.data)
+        }
+    }
+
     @Test func reorderingMovesOnlyUnplacedTasks() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])

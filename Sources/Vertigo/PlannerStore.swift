@@ -178,6 +178,15 @@ final class PlannerStore: ObservableObject {
         return upsert(task, action: "소요 시간 변경")
     }
 
+    @discardableResult
+    func resizeStart(_ id: UUID, to minute: Int) -> Bool {
+        guard var task = tasks.first(where: { $0.id == id }), !task.isComplete,
+              let end = task.endMinute, task.startMinute != minute else { return false }
+        task.startMinute = minute
+        task.duration = end - minute
+        return upsert(task, action: "시작 시간 변경")
+    }
+
     /// The return card sits after the unplaced tasks; keep the saved order identical.
     @discardableResult
     func returnToUnscheduled(_ id: UUID) -> Bool {

@@ -89,6 +89,35 @@ struct PlanTests {
         #expect(DayPlan.maxDuration(for: DayTask(title: "미배치"), among: tasks) == 720)
     }
 
+    @Test func resizingTheStartKeepsTheEndAndStopsAtThePreviousBlock() throws {
+        let previous = DayTask(title: "앞 일정", duration: 60, isComplete: true, startMinute: 480)
+        let task = DayTask(title: "조절할 일정", duration: 90, kind: .work, startMinute: 600)
+        let next = DayTask(title: "뒤 일정", duration: 30, startMinute: 720)
+        let tasks = [previous, task, next, DayTask(title: "미배치")]
+        for (wanted, expected) in [(637.0, 630), (638, 645), (585, 585), (300, 540), (900, 675)] {
+            let resized = try #require(DayPlan.resizingStart(task, near: wanted, among: tasks))
+            #expect(resized.startMinute == expected)
+            #expect(resized.endMinute == task.endMinute)
+            #expect(resized.id == task.id)
+            #expect(resized.title == task.title)
+            #expect(resized.kind == task.kind)
+            try DayPlan.validate(resized, among: tasks)
+        }
+        #expect(DayPlan.resizingStart(DayTask(title: "미배치"), near: 600, among: tasks) == nil)
+    }
+
+    @Test func resizingTheStartRespectsMidnightAndDurationLimits() throws {
+        let morning = DayTask(title: "새벽 일정", duration: 60, startMinute: 30)
+        let night = DayTask(title: "자정까지", duration: 60, startMinute: 1380)
+        for (task, wanted, expected) in [(morning, -300.0, 0), (morning, 300, 75),
+                                          (night, 0, 720), (night, 2000, 1425)] {
+            let resized = try #require(DayPlan.resizingStart(task, near: wanted, among: [task]))
+            #expect(resized.startMinute == expected)
+            #expect(resized.endMinute == task.endMinute)
+            try DayPlan.validate(resized, among: [task])
+        }
+    }
+
     @Test func draggingAcrossEmptyTimeDrawsABlockBetweenItsNeighbors() throws {
         let first = DayTask(title: "앞 일정", duration: 60, startMinute: 540)
         let second = DayTask(title: "뒤 일정", duration: 60, startMinute: 720)

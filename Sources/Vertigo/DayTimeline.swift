@@ -353,15 +353,11 @@ private struct TimelineBlock: View {
     let isCurrent: Bool
     let edit: () -> Void
     @State private var hovering = false
-    @State private var resizedDuration: Int?
+    @State private var resizedTask: DayTask?
     @Environment(\.colorScheme) private var colorScheme
     private var category: TaskCategory { store.category(for: task.kind) }
-    /// The block as drawn, which follows the pointer while its bottom edge is dragged.
-    private var shown: DayTask {
-        var copy = task
-        copy.duration = resizedDuration ?? task.duration
-        return copy
-    }
+    /// Both the position and height follow the edge being dragged.
+    private var shown: DayTask { resizedTask ?? task }
     private var height: CGFloat { TimelineLayout.blockHeight(shown.duration, pointsPerMinute) }
 
     var body: some View {
@@ -373,27 +369,32 @@ private struct TimelineBlock: View {
                                  hitSize: min(TimelineLayout.completionHit, height), action: { store.toggle(task) })
                 .frame(width: TimelineLayout.completionHit, height: height)
                 .offset(x: TimelineLayout.completionCenter(for: height) - TimelineLayout.completionHit / 2)
-            if !task.isComplete { resizeHandle }
+            if !task.isComplete {
+                resizeHandle(atTop: true)
+                resizeHandle(atTop: false)
+            }
         }
         .frame(height: height, alignment: .top)
+        .offset(y: CGFloat((shown.startMinute ?? 0) - (task.startMinute ?? 0)) * pointsPerMinute)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(task.title), \(shown.timeLabel)")
+        .onDisappear { resizedTask = nil }
     }
 
     private var draggableCard: some View {
-        TimelineTaskCard(task: shown, category: category, hovering: hovering || resizedDuration != nil,
+        TimelineTaskCard(task: shown, category: category, hovering: hovering || resizedTask != nil,
                          pointsPerMinute: pointsPerMinute, isCurrent: isCurrent, showsCompletion: false)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
         .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
-        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동, 아래쪽 가장자리를 끌어 길이 조절, 더블클릭하여 수정"))
+        .help("\(task.title) · \(task.timeLabel)\n" + (task.isComplete ? "더블클릭하여 수정" : "드래그하여 이동, 위·아래 가장자리를 끌어 시작·종료 시간 조절, 더블클릭하여 수정"))
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }
 
     /// Sits above the card as a sibling, so resizing never starts a move.
-    private var resizeHandle: some View {
+    private func resizeHandle(atTop: Bool) -> some View {
         Color.clear
             .frame(height: min(7, height / 3))
             .contentShape(Rectangle())
@@ -401,16 +402,29 @@ private struct TimelineBlock: View {
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("planner"))
                     .onChanged { value in
-                        let wanted = DayPlan.snapped(Double(task.duration) + value.translation.height / pointsPerMinute)
-                        resizedDuration = min(DayPlan.maxDuration(for: task, among: store.tasks), max(15, wanted))
+                        let delta = value.translation.height / pointsPerMinute
+                        if atTop, let start = task.startMinute {
+                            resizedTask = DayPlan.resizingStart(task, near: Double(start) + delta, among: store.tasks)
+                        } else {
+                            let wanted = DayPlan.snapped(Double(task.duration) + delta)
+                            var resized = task
+                            resized.duration = min(DayPlan.maxDuration(for: task, among: store.tasks), max(15, wanted))
+                            resizedTask = resized
+                        }
                     }
                     .onEnded { _ in
-                        if let resizedDuration { store.resize(task.id, to: resizedDuration) }
-                        resizedDuration = nil
+                        if let resizedTask {
+                            if atTop, let start = resizedTask.startMinute {
+                                store.resizeStart(task.id, to: start)
+                            } else {
+                                store.resize(task.id, to: resizedTask.duration)
+                            }
+                        }
+                        resizedTask = nil
                     }
             )
             .padding(.leading, TimelineLayout.completionCenter(for: height) + TimelineLayout.completionHit / 2)
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            .frame(maxHeight: .infinity, alignment: atTop ? .top : .bottom)
             .accessibilityHidden(true)
     }
 }

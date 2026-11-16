@@ -229,6 +229,19 @@ enum DayPlan {
         return min(720, next - start)
     }
 
+    /// Moves only the top edge, keeping the end fixed and stopping at the previous block.
+    static func resizingStart(_ task: DayTask, near minute: Double, among tasks: [DayTask]) -> DayTask? {
+        guard let start = task.startMinute, let end = task.endMinute else { return nil }
+        let previousEnd = tasks.compactMap { other in other.id == task.id ? nil : other.endMinute }
+            .filter { $0 <= start }.max() ?? 0
+        let earliest = max(0, end - 720, previousEnd)
+        var resized = task
+        let nextStart = min(end - 15, max(earliest, snapped(min(1440, max(0, minute)))))
+        resized.startMinute = nextStart
+        resized.duration = end - nextStart
+        return resized
+    }
+
     /// The block drawn by dragging across empty time. Nil when the drag starts inside another block.
     static func creationRange(from anchor: Double, to current: Double, among tasks: [DayTask]) -> (start: Int, duration: Int)? {
         let anchor = min(1439, max(0, anchor))
