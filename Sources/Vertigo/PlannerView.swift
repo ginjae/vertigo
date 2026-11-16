@@ -35,7 +35,7 @@ struct PlannerView: View {
             header
             Divider()
             HStack(spacing: 0) {
-                taskList.frame(width: CGFloat(TaskListWidth.clamped(listWidth)))
+                taskList.frame(width: CGFloat(TaskListWidth.clamped(listWidth)), alignment: .leading)
                 TaskListWidthHandle(width: $listWidth)
                 DayTimeline(store: store, drag: drag, scrollRequest: scrollRequest,
                             edit: { editor = $0 }, manageCategories: showCategories)
@@ -206,24 +206,16 @@ struct PlannerView: View {
                         .accessibilityLabel("새 할 일 이름")
                         .help("이름 뒤에 시간을 적으면 바로 배치돼요. 예: 회의 14:00 1시간")
                 }
-                HStack(spacing: 8) {
-                    HStack(spacing: ControlLayout.choiceSpacing) {
-                        TaskKindPicker(selection: $draftKind, categories: store.categories)
-                            .labelsHidden().frame(width: 84)
-                            .accessibilityLabel("새 할 일 분류")
-                        TaskDurationInput(selection: $draftDuration, focus: $durationFocused, onCommit: focusNewTask)
-                            .labelsHidden().fixedSize()
-                    }
+                HStack(spacing: 4) {
+                    quickEntryOptions
                     Spacer(minLength: 0)
-                    ActionButton(title: "추가", labelInset: 0, action: addTask)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    quickEntryAddButton
                 }.controlSize(.regular)
             }
-            .padding(12)
+            .padding(10)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
-            .padding(.horizontal, 18).padding(.bottom, 18)
+            .padding(.horizontal, 14).padding(.bottom, 18)
 
             GeometryReader { viewport in
                 ScrollView {
@@ -256,6 +248,22 @@ struct PlannerView: View {
             }
         }
         .background(.background.opacity(0.4))
+    }
+
+    private var quickEntryOptions: some View {
+        HStack(spacing: 0) {
+            TaskKindPicker(selection: $draftKind, categories: store.categories)
+                .labelsHidden().frame(width: 68)
+                .accessibilityLabel("새 할 일 분류")
+            TaskDurationInput(selection: $draftDuration, focus: $durationFocused, showsIcon: false, onCommit: focusNewTask)
+                .labelsHidden().fixedSize()
+        }
+    }
+
+    private var quickEntryAddButton: some View {
+        ActionButton(title: "추가", labelInset: 0, action: addTask)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var emptyList: some View {

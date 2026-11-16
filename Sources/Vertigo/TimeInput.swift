@@ -87,10 +87,11 @@ enum QuickEntry {
 struct TaskDurationInput: View {
     @Binding var selection: Int
     var focus: FocusState<Bool>.Binding?
+    var showsIcon = true
     var onCommit: () -> Void = {}
 
     var body: some View {
-        MinuteInput(selection: $selection, mode: .duration, focus: focus, onCommit: onCommit)
+        MinuteInput(selection: $selection, mode: .duration, focus: focus, showsIcon: showsIcon, onCommit: onCommit)
     }
 }
 
@@ -122,6 +123,7 @@ private struct MinuteInput: View {
     @Binding var selection: Int
     let mode: Mode
     var focus: FocusState<Bool>.Binding?
+    let showsIcon: Bool
     var onCommit: () -> Void = {}
     @State private var draft: String
     @FocusState private var localFocus: Bool
@@ -130,18 +132,21 @@ private struct MinuteInput: View {
         nonmutating set { (focus ?? $localFocus).wrappedValue = newValue }
     }
 
-    init(selection: Binding<Int>, mode: Mode, focus: FocusState<Bool>.Binding? = nil, onCommit: @escaping () -> Void = {}) {
+    init(selection: Binding<Int>, mode: Mode, focus: FocusState<Bool>.Binding? = nil, showsIcon: Bool = true, onCommit: @escaping () -> Void = {}) {
         _selection = selection
         self.mode = mode
         self.focus = focus
+        self.showsIcon = showsIcon
         self.onCommit = onCommit
         _draft = State(initialValue: mode.format(selection.wrappedValue))
     }
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(.secondary)
-                .frame(width: ControlLayout.iconWidth).accessibilityHidden(true)
+            if showsIcon {
+                Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .frame(width: ControlLayout.iconWidth).accessibilityHidden(true)
+            }
             TextField(mode == .duration ? "30" : "09:00", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing).monospacedDigit()
