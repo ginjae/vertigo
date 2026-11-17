@@ -209,9 +209,10 @@ enum DayPlan {
         return resized
     }
 
-    /// The block drawn across empty time. Nil for zero snapped movement or an occupied anchor.
+    /// Snap one fixed anchor and the signed movement, so reversing direction never shifts the anchor.
     static func creationRange(from anchor: Double, to current: Double, among tasks: [DayTask]) -> (start: Int, duration: Int)? {
-        guard snapped(current - anchor) != 0 else { return nil }
+        let movement = snapped(current - anchor)
+        guard movement != 0 else { return nil }
         let anchor = min(1439, max(0, anchor))
         var lower = 0, upper = 1440
         for task in tasks {
@@ -220,16 +221,10 @@ enum DayPlan {
             if Double(start) <= anchor && anchor < Double(end) { return nil }
             if Double(end) <= anchor { lower = max(lower, end) } else { upper = min(upper, start) }
         }
-        var start = max(lower, Int((min(anchor, current) / 15).rounded(.down)) * 15)
-        var end = min(upper, Int((max(anchor, current) / 15).rounded(.up)) * 15)
-        if end - start < 15 {
-            end = min(upper, start + 15)
-            start = max(lower, end - 15)
-        }
-        if end - start > 720 {
-            if current >= anchor { end = start + 720 } else { start = end - 720 }
-        }
-        return end - start >= 15 ? (start, end - start) : nil
+        let origin = min(upper, max(lower, snapped(anchor)))
+        let endpoint = min(upper, max(lower, origin + min(720, max(-720, movement))))
+        let duration = abs(endpoint - origin)
+        return duration >= 15 ? (min(origin, endpoint), duration) : nil
     }
 
     static func validate(_ task: DayTask, among tasks: [DayTask]) throws {

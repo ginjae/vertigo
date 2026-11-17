@@ -127,17 +127,17 @@ struct PlanTests {
         let tasks = [first, second, DayTask(title: "미배치")]
         let down = try #require(DayPlan.creationRange(from: 617, to: 668, among: tasks))
         #expect(down.start == 615)
-        #expect(down.duration == 60)
+        #expect(down.duration == 45)
         let up = try #require(DayPlan.creationRange(from: 668, to: 617, among: tasks))
-        #expect(up.start == 615)
-        #expect(up.duration == 60)
+        #expect(up.start == 630)
+        #expect(up.duration == 45)
         // The drawn block never crosses the blocks around it.
         let clipped = try #require(DayPlan.creationRange(from: 650, to: 900, among: tasks))
         #expect(clipped.start == 645)
         #expect(clipped.duration == 75)
         let above = try #require(DayPlan.creationRange(from: 650, to: 300, among: tasks))
         #expect(above.start == 600)
-        #expect(above.duration == 60)
+        #expect(above.duration == 45)
         // Movement that snaps to a nonzero duration can select the minimum quarter hour.
         let small = try #require(DayPlan.creationRange(from: 600, to: 608, among: tasks))
         #expect(small.start == 600)
@@ -146,7 +146,7 @@ struct PlanTests {
         let long = try #require(DayPlan.creationRange(from: 0, to: 1440, among: []))
         #expect(long.start == 0)
         #expect(long.duration == 720)
-        let end = try #require(DayPlan.creationRange(from: 1439, to: 2000, among: []))
+        let end = try #require(DayPlan.creationRange(from: 1439, to: 1431, among: []))
         #expect(end.start == 1425)
         #expect(end.duration == 15)
         // Every drawn block is one the editor can save as it is.
@@ -159,13 +159,13 @@ struct PlanTests {
     @Test func returningToTheDragOriginClearsTheCreationRange() throws {
         for anchor in [600.0, 617.0] {
             let down = try #require(DayPlan.creationRange(from: anchor, to: anchor + 60, among: []))
-            #expect(down.duration >= 60)
+            #expect(down.duration == 60)
             #expect(DayPlan.creationRange(from: anchor, to: anchor + 0.1, among: []) == nil)
             #expect(DayPlan.creationRange(from: anchor, to: anchor, among: []) == nil)
 
             // Continuing past the origin can start a selection in the other direction.
             let up = try #require(DayPlan.creationRange(from: anchor, to: anchor - 60, among: []))
-            #expect(up.duration >= 60)
+            #expect(up.duration == 60)
             #expect(DayPlan.creationRange(from: anchor, to: anchor - 0.1, among: []) == nil)
             #expect(DayPlan.creationRange(from: anchor, to: anchor, among: []) == nil)
         }
@@ -177,6 +177,50 @@ struct PlanTests {
                 #expect(DayPlan.creationRange(from: anchor, to: anchor + offset, among: []) == nil)
             }
         }
+    }
+
+    @Test func changingCreationDirectionKeepsASingleSnappedAnchor() throws {
+        let origins: [(minute: Double, snapped: Int)] = [(617, 615), (623, 630)]
+        let movements: [(offset: Double, duration: Int)] = [
+            (60, 60), (15, 15), (8, 15), (0, 0), (-8, -15), (-15, -15), (-60, -60),
+        ]
+        for origin in origins {
+            // Exercise both down-then-up and up-then-down paths through the same origin.
+            for path in [movements, Array(movements.reversed())] {
+                for movement in path {
+                    let proposed = DayPlan.creationRange(from: origin.minute, to: origin.minute + movement.offset, among: [])
+                    if movement.duration == 0 {
+                        #expect(proposed == nil)
+                        continue
+                    }
+                    let range = try #require(proposed)
+                    #expect(range.duration == abs(movement.duration))
+                    #expect(range.start == origin.snapped + min(0, movement.duration))
+                    try DayPlan.validate(DayTask(title: "새 일", duration: range.duration, startMinute: range.start), among: [])
+                }
+            }
+        }
+    }
+
+    @Test func creationClipsTheMovingEndWithoutMovingTheAnchor() throws {
+        let tasks = [DayTask(title: "앞 일정", duration: 60, startMinute: 540),
+                     DayTask(title: "뒤 일정", duration: 60, startMinute: 720)]
+        let down = try #require(DayPlan.creationRange(from: 650, to: 900, among: tasks))
+        #expect(down.start == 645)
+        #expect(down.duration == 75)
+        let up = try #require(DayPlan.creationRange(from: 650, to: 300, among: tasks))
+        #expect(up.start == 600)
+        #expect(up.duration == 45)
+        #expect(up.start + up.duration == down.start)
+        #expect(DayPlan.creationRange(from: 0, to: -30, among: []) == nil)
+        #expect(DayPlan.creationRange(from: 1439, to: 2000, among: []) == nil)
+
+        let longDown = try #require(DayPlan.creationRange(from: 617, to: 2000, among: []))
+        #expect(longDown.start == 615)
+        #expect(longDown.duration == 720)
+        let longUp = try #require(DayPlan.creationRange(from: 1007, to: -1000, among: []))
+        #expect(longUp.start == 285)
+        #expect(longUp.duration == 720)
     }
 
     @Test func dayEdgesAndQuarterHourBoundaries() throws {
