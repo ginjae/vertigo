@@ -302,7 +302,6 @@ private struct CreationPreview: View {
             Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
             Text("\(clockLabel(start))–\(clockLabel(start + duration)) · \(durationLabel(duration))")
                 .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
-                .animatedNumber(value: "\(start):\(duration)")
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color.accentColor)
