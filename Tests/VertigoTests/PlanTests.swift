@@ -138,8 +138,8 @@ struct PlanTests {
         let above = try #require(DayPlan.creationRange(from: 650, to: 300, among: tasks))
         #expect(above.start == 600)
         #expect(above.duration == 60)
-        // A press without much movement is still one quarter hour.
-        let small = try #require(DayPlan.creationRange(from: 600, to: 600, among: tasks))
+        // Movement that snaps to a nonzero duration can select the minimum quarter hour.
+        let small = try #require(DayPlan.creationRange(from: 600, to: 608, among: tasks))
         #expect(small.start == 600)
         #expect(small.duration == 15)
         #expect(DayPlan.creationRange(from: 560, to: 700, among: tasks) == nil)
@@ -154,6 +154,29 @@ struct PlanTests {
             try DayPlan.validate(DayTask(title: "새 일", duration: range.duration, startMinute: range.start), among: tasks)
         }
         try DayPlan.validate(DayTask(title: "새 일", duration: long.duration, startMinute: long.start), among: [])
+    }
+
+    @Test func returningToTheDragOriginClearsTheCreationRange() throws {
+        for anchor in [600.0, 617.0] {
+            let down = try #require(DayPlan.creationRange(from: anchor, to: anchor + 60, among: []))
+            #expect(down.duration >= 60)
+            #expect(DayPlan.creationRange(from: anchor, to: anchor + 0.1, among: []) == nil)
+            #expect(DayPlan.creationRange(from: anchor, to: anchor, among: []) == nil)
+
+            // Continuing past the origin can start a selection in the other direction.
+            let up = try #require(DayPlan.creationRange(from: anchor, to: anchor - 60, among: []))
+            #expect(up.duration >= 60)
+            #expect(DayPlan.creationRange(from: anchor, to: anchor - 0.1, among: []) == nil)
+            #expect(DayPlan.creationRange(from: anchor, to: anchor, among: []) == nil)
+        }
+    }
+
+    @Test func creationIgnoresMovementThatStillRoundsToZero() {
+        for anchor in [0.0, 600.0, 617.0, 1439.0] {
+            for offset in [-7.49, 0, 7.49] {
+                #expect(DayPlan.creationRange(from: anchor, to: anchor + offset, among: []) == nil)
+            }
+        }
     }
 
     @Test func dayEdgesAndQuarterHourBoundaries() throws {

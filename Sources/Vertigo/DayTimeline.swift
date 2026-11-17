@@ -226,16 +226,21 @@ struct DayTimeline: View {
     private func creationGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .local)
             .onChanged { value in
-                guard value.startLocation.x >= TimelineLayout.leadingInset,
-                      value.startLocation.x <= width - TimelineLayout.trailingInset else { return }
-                creation = DayPlan.creationRange(from: value.startLocation.y / pointsPerMinute,
-                                                 to: value.location.y / pointsPerMinute, among: store.tasks)
-                    .map { TimeRange(start: $0.start, duration: $0.duration) }
+                creation = creationRange(for: value, width: width)
             }
-            .onEnded { _ in
-                if let creation { edit(DayTask(title: "", duration: creation.duration, startMinute: creation.start)) }
+            .onEnded { value in
+                let range = creationRange(for: value, width: width)
                 creation = nil
+                if let range { edit(DayTask(title: "", duration: range.duration, startMinute: range.start)) }
             }
+    }
+
+    private func creationRange(for value: DragGesture.Value, width: CGFloat) -> TimeRange? {
+        guard value.startLocation.x >= TimelineLayout.leadingInset,
+              value.startLocation.x <= width - TimelineLayout.trailingInset else { return nil }
+        return DayPlan.creationRange(from: value.startLocation.y / pointsPerMinute,
+                                     to: value.location.y / pointsPerMinute, among: store.tasks)
+            .map { TimeRange(start: $0.start, duration: $0.duration) }
     }
 
     private func scrollToStart(_ proxy: ScrollViewProxy, now: Date) {

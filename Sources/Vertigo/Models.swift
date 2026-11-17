@@ -209,8 +209,9 @@ enum DayPlan {
         return resized
     }
 
-    /// The block drawn by dragging across empty time. Nil when the drag starts inside another block.
+    /// The block drawn across empty time. Nil for zero snapped movement or an occupied anchor.
     static func creationRange(from anchor: Double, to current: Double, among tasks: [DayTask]) -> (start: Int, duration: Int)? {
+        guard snapped(current - anchor) != 0 else { return nil }
         let anchor = min(1439, max(0, anchor))
         var lower = 0, upper = 1440
         for task in tasks {
