@@ -43,8 +43,14 @@ struct FixedTasksView: View {
                                 Text(task.title).font(.system(size: 14, weight: .medium))
                                 HStack(spacing: 12) {
                                     Text(category.title).foregroundStyle(category.textColor(in: colorScheme))
-                                    Label(task.startMinute == nil ? "시간 미지정" : task.template.timeLabel, systemImage: "clock")
+                                    Label {
+                                        Text(task.startMinute == nil ? "시간 미지정" : task.template.timeLabel)
+                                            .monospacedDigit().animatedNumber(value: task.template.timeLabel)
+                                    } icon: {
+                                        Image(systemName: "clock")
+                                    }
                                     Text(durationLabel(task.duration))
+                                        .monospacedDigit().animatedNumber(value: task.duration)
                                     Label(task.recurrenceLabel, systemImage: "repeat")
                                 }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                             }

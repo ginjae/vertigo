@@ -83,9 +83,8 @@ struct DayTimeline: View {
                                         .allowsHitTesting(false)
                                         .zIndex(3)
                                         .transaction { transaction in
-                                            // Every part of the preview must track this pointer update together.
+                                            // Track the pointer immediately; the time text owns its animation.
                                             transaction.animation = nil
-                                            transaction.disablesAnimations = true
                                         }
                                 }
                                 if let nowMinute {
@@ -301,12 +300,14 @@ private struct TimelineAutoScroll: ViewModifier {
 private struct CreationPreview: View {
     let start: Int
     let duration: Int
+    private var timeSummary: String { "\(clockLabel(start))–\(clockLabel(start + duration)) · \(durationLabel(duration))" }
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-            Text("\(clockLabel(start))–\(clockLabel(start + duration)) · \(durationLabel(duration))")
+            Text(timeSummary)
                 .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+                .animatedNumber(value: timeSummary)
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color.accentColor)

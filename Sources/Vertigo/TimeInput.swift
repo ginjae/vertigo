@@ -150,8 +150,18 @@ private struct MinuteInput: View {
             TextField(mode == .duration ? "30" : "09:00", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing).monospacedDigit()
+                .foregroundStyle(editing ? Color.primary : Color.clear)
                 .frame(width: mode.fieldWidth)
                 .focused(focus ?? $localFocus)
+                // Native fields handle typing; a Text readout animates changes while unfocused.
+                .overlay(alignment: .trailing) {
+                    Text(mode.format(selection)).monospacedDigit()
+                        .animatedNumber(value: selection)
+                        .padding(.trailing, 5)
+                        .opacity(editing ? 0 : 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 .accessibilityLabel(mode == .duration ? "소요 시간(분)" : "시작 시간(24시간)")
                 .onSubmit {
                     finishEditing()

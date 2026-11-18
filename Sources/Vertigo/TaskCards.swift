@@ -71,6 +71,7 @@ struct TimelineTaskCard: View {
     private var tone: Color { tint ?? category.textColor(in: colorScheme) }
     private var titleSize: CGFloat { min(14, max(9, (height * 0.74).rounded(.down))) }
     private var twoLines: Bool { height >= 38 }
+    private var timeSummary: String { task.timeLabel + " · " + durationLabel(task.duration) }
     private var completionSize: CGFloat { TimelineLayout.completionSize(for: height) }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: min(6, height / 3)) }
 
@@ -84,23 +85,23 @@ struct TimelineTaskCard: View {
                 .foregroundStyle(tone).opacity(!showsCompletion ? 0 : task.isComplete ? 1 : 0.6)
                 .frame(width: TimelineLayout.completionColumnWidth, height: completionSize)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    CategorySymbolView(category: category, size: max(8, titleSize - 2), tint: tint)
-                        .frame(width: TimelineLayout.categoryColumnWidth)
-                        .centeredOnFirstTextLine(fontSize: titleSize)
-                        .opacity(task.isComplete ? 0.6 : 1)
-                    Text(task.title).font(.system(size: titleSize, weight: .semibold))
-                        .strikethrough(task.isComplete).lineLimit(1)
-                        .foregroundStyle(tint ?? (task.isComplete ? Color.secondary : Color.primary))
-                    if !twoLines {
-                        Text(task.timeLabel + " · " + durationLabel(task.duration)).font(.system(size: min(11, titleSize))).monospacedDigit()
-                            .foregroundStyle(tint ?? Color.secondary).fixedSize()
+            HStack(alignment: .center, spacing: 6) {
+                CategorySymbolView(category: category, size: max(8, titleSize - 2), tint: tint)
+                    .frame(width: TimelineLayout.categoryColumnWidth)
+                    .opacity(task.isComplete ? 0.6 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(task.title).font(.system(size: titleSize, weight: .semibold))
+                            .strikethrough(task.isComplete).lineLimit(1)
+                            .foregroundStyle(tint ?? (task.isComplete ? Color.secondary : Color.primary))
+                        if !twoLines {
+                            timeText.font(.system(size: min(11, titleSize)))
+                                .foregroundStyle(tint ?? Color.secondary).fixedSize()
+                        }
                     }
-                }
-                if twoLines {
-                    Text(task.timeLabel + " · " + durationLabel(task.duration))
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(tint ?? Color.secondary)
+                    if twoLines {
+                        timeText.font(.system(size: 12)).foregroundStyle(tint ?? Color.secondary)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -115,5 +116,9 @@ struct TimelineTaskCard: View {
         .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: task.isComplete)
         .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: isCurrent)
         .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: category.colorHex)
+    }
+
+    private var timeText: some View {
+        Text(timeSummary).monospacedDigit().animatedNumber(value: timeSummary)
     }
 }
