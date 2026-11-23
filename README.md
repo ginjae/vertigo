@@ -46,6 +46,7 @@ macOS 14 이상에서 실행됩니다. Apple Silicon·Intel Mac 공용입니다.
 ```bash
 ./scripts/bundle.sh
 open build/Vertigo.app
+./scripts/bundle.sh --install  # 설치된 앱을 새 빌드로 교체
 ```
 
 테스트는 `swift test`로 실행합니다.
