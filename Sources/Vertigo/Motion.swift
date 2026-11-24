@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct TimelineTaskCreationKey: TransactionKey {
+    static let defaultValue = false
+}
+
+extension Transaction {
+    var createsTimelineTask: Bool {
+        get { self[TimelineTaskCreationKey.self] }
+        set { self[TimelineTaskCreationKey.self] = newValue }
+    }
+}
+
 /// Short, non-repeating motion shared by the planner's interactions.
 enum PlannerMotion {
     static func hover(reduceMotion: Bool) -> Animation? {

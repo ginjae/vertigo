@@ -237,8 +237,8 @@ struct PlannerView: View {
                     .animation(listAnimation, value: store.tasks)
                     .animation(listAnimation, value: showsCarryOver)
                     .transaction { transaction in
-                        // Drag hit regions must follow the pointer without interpolating their layout.
-                        if drag.session != nil {
+                        // Keep the sidebar still during a drag or when the selected range becomes a task.
+                        if drag.session != nil || transaction.createsTimelineTask {
                             transaction.animation = nil
                             transaction.disablesAnimations = true
                         }

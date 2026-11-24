@@ -8,7 +8,7 @@ struct DayTimeline: View {
     let edit: (DayTask) -> Void
     let manageCategories: () -> Void
     @AppStorage(TimelineScale.key) private var storedHourHeight = TimelineScale.standard
-    @State private var creation: TimeRange?
+    @GestureState private var creation: TimeRange?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
@@ -43,7 +43,7 @@ struct DayTimeline: View {
                                         .offset(x: TimelineLayout.leadingInset)
                                         .allowsHitTesting(false)
                                 }
-                                if store.tasks.isEmpty && drag.placement == nil && creation == nil {
+                                if store.tasks.isEmpty && drag.placement == nil {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
                                         Text("할 일을 끌어 놓거나, 빈 시간을 끌거나 더블클릭하세요.")
@@ -56,6 +56,8 @@ struct DayTimeline: View {
                                     .offset(y: hourHeight * 9 + 10)
                                     .allowsHitTesting(false)
                                     .quietEntrance()
+                                    .opacity(creation == nil ? 1 : 0)
+                                    .accessibilityHidden(creation != nil)
                                 }
                                 ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
                                     TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: pointsPerMinute,
@@ -68,14 +70,6 @@ struct DayTimeline: View {
                                 }
                                 .animation(drag.session == nil ? PlannerMotion.feedback(reduceMotion: reduceMotion) : nil,
                                            value: store.tasks.filter { $0.startMinute != nil }.map(\.id))
-                                if let creation {
-                                    CreationPreview(start: creation.start, duration: creation.duration)
-                                        .quietEntrance()
-                                        .frame(width: cardWidth, height: TimelineLayout.blockHeight(creation.duration, pointsPerMinute))
-                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(creation.start) * pointsPerMinute)
-                                        .allowsHitTesting(false)
-                                        .zIndex(3)
-                                }
                                 if let placement = drag.placement {
                                     PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: pointsPerMinute)
                                         .frame(width: cardWidth)
@@ -87,11 +81,23 @@ struct DayTimeline: View {
                                             transaction.animation = nil
                                         }
                                 }
-                                if let nowMinute {
-                                    nowLine(nowMinute, width: geometry.size.width).zIndex(4).transition(.opacity)
-                                }
                             }
                             .frame(height: hourHeight * 24)
+                            // The selection follows the drag without contributing to the grid's layout.
+                            .overlay(alignment: .topLeading) {
+                                if let creation {
+                                    CreationPreview(start: creation.start, duration: creation.duration)
+                                        .quietEntrance()
+                                        .frame(width: cardWidth, height: TimelineLayout.blockHeight(creation.duration, pointsPerMinute))
+                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(creation.start) * pointsPerMinute)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .overlay(alignment: .topLeading) {
+                                if let nowMinute {
+                                    nowLine(nowMinute, width: geometry.size.width).transition(.opacity)
+                                }
+                            }
                             .taskDragRegion(.timeline)
                             .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: store.selectedDate)
                         }
@@ -224,13 +230,14 @@ struct DayTimeline: View {
 
     private func creationGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .local)
-            .onChanged { value in
-                creation = creationRange(for: value, width: width)
+            .updating($creation) { value, range, transaction in
+                transaction.animation = nil
+                range = creationRange(for: value, width: width)
             }
             .onEnded { value in
-                let range = creationRange(for: value, width: width)
-                creation = nil
-                if let range { edit(DayTask(title: "", duration: range.duration, startMinute: range.start)) }
+                if let range = creationRange(for: value, width: width) {
+                    edit(DayTask(title: "", duration: range.duration, startMinute: range.start))
+                }
             }
     }
 

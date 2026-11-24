@@ -52,7 +52,8 @@ struct TaskEditor: View {
     private func save() {
         do { try DayPlan.validate(task, among: store.tasks) }
         catch { errorText = error.localizedDescription; return }
-        if store.upsert(task) { dismiss() }
+        let saved = withTransaction(\.createsTimelineTask, !existing) { store.upsert(task) }
+        if saved { dismiss() }
         else { errorText = store.message; store.message = nil }
     }
 }
