@@ -29,7 +29,6 @@ struct FixedTasksView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .quietEntrance()
                 .transition(.opacity)
             } else {
                 List {
@@ -91,7 +90,6 @@ struct FixedTasksView: View {
         .frame(width: 720, height: 480)
         .controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
-        .quietEntrance()
         .respectsReducedMotion()
         .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.fixedTasks.isEmpty)
         .sheet(item: $editor) { task in FixedTaskEditor(store: store, original: task) }
@@ -187,7 +185,6 @@ private struct FixedTaskEditor: View {
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
-        .quietEntrance()
         .respectsReducedMotion()
         .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
         .onAppear { titleFocused = true }

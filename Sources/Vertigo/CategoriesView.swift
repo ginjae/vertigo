@@ -58,7 +58,6 @@ struct CategoriesView: View {
         }
         .frame(width: 620, height: 400).controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
-        .quietEntrance()
         .respectsReducedMotion()
         .sheet(item: $editor) { category in CategoryEditor(store: store, original: category) }
         .sheet(item: $deleting) { category in CategoryDeletion(store: store, original: category) }
@@ -149,7 +148,6 @@ private struct CategoryEditor: View {
         }
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true).controlSize(.regular)
-        .quietEntrance()
         .respectsReducedMotion()
         .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
         .onAppear { titleFocused = true }
@@ -203,7 +201,6 @@ private struct CategoryDeletion: View {
         }
         .padding(ControlLayout.editorInset).frame(width: ControlLayout.editorWidth)
         .fixedSize(horizontal: false, vertical: true).controlSize(.regular)
-        .quietEntrance()
         .respectsReducedMotion()
         .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: errorText)
     }

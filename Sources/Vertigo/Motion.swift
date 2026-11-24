@@ -14,19 +14,23 @@ extension Transaction {
 /// Short, non-repeating motion shared by the planner's interactions.
 enum PlannerMotion {
     static func hover(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.12)
+        reduceMotion ? nil : .easeOut(duration: 0.06)
     }
 
     static func feedback(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.18)
+        reduceMotion ? nil : .easeInOut(duration: 0.08)
     }
 
     static func layout(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.22)
+        reduceMotion ? nil : .easeInOut(duration: 0.09)
     }
 
     static func progress(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.28)
+        reduceMotion ? nil : .easeInOut(duration: 0.12)
+    }
+
+    static func symbolReplacement(reduceMotion: Bool) -> ContentTransition {
+        reduceMotion ? .identity : .symbolEffect(.replace, options: .speed(2))
     }
 
     static func rowTransition(reduceMotion: Bool) -> AnyTransition {

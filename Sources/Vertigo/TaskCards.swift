@@ -80,7 +80,7 @@ struct TimelineTaskCard: View {
             RoundedRectangle(cornerRadius: 2).fill(accent.opacity(task.isComplete ? 0.45 : 1))
                 .frame(width: TimelineLayout.barWidth).padding(.vertical, min(4, height / 5))
             Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(PlannerMotion.symbolReplacement(reduceMotion: reduceMotion))
                 .font(.system(size: completionSize, weight: .light))
                 .foregroundStyle(tone).opacity(!showsCompletion ? 0 : task.isComplete ? 1 : 0.6)
                 .frame(width: TimelineLayout.completionColumnWidth, height: completionSize)

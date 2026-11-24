@@ -1,4 +1,3 @@
-import QuartzCore
 import SwiftUI
 
 struct DayTimeline: View {
@@ -10,7 +9,6 @@ struct DayTimeline: View {
     let manageCategories: () -> Void
     @AppStorage(TimelineScale.key) private var storedHourHeight = TimelineScale.standard
     @GestureState private var creation: TimeRange?
-    @State private var scrollAnimation = TimelineScrollAnimation()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
@@ -20,9 +18,13 @@ struct DayTimeline: View {
         let duration: Int
     }
 
-    private struct ScrollUpdate: Equatable {
-        let date: Date
+    private struct ScrollLayout: Hashable {
+        let day: String
         let hourHeight: CGFloat
+    }
+
+    private struct ScrollUpdate: Equatable {
+        let layout: ScrollLayout
         let request: Int
     }
 
@@ -33,6 +35,7 @@ struct DayTimeline: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let nowMinute = Calendar.current.isDateInToday(store.selectedDate) ? DayPlan.minute(context.date) : nil
+            let scrollLayout = ScrollLayout(day: DayPlan.dayKey(store.selectedDate), hourHeight: hourHeight)
             VStack(spacing: 0) {
                 header
                 ScrollViewReader { proxy in
@@ -118,23 +121,20 @@ struct DayTimeline: View {
                     }
                     .modifier(TimelineAutoScroll(direction: drag.autoScroll))
                     .taskDragRegion(.timelineViewport)
+                    // A scroll animation belongs to the day and scale where it started.
+                    .id(scrollLayout)
                     // A Today request can change the selected date in the same update.
-                    .onChange(of: ScrollUpdate(date: store.selectedDate, hourHeight: hourHeight, request: scrollRequest),
+                    .onChange(of: ScrollUpdate(layout: scrollLayout, request: scrollRequest),
                               initial: true) { previous, current in
-                        scrollAnimation.cancel()
                         if previous.request != current.request {
-                            let canAnimate = !reduceMotion && drag.session == nil
-                                && previous.hourHeight == current.hourHeight
-                                && Calendar.current.isDate(previous.date, inSameDayAs: current.date)
-                            if !canAnimate || !scrollAnimation.animateToLine() {
+                            let canAnimate = !reduceMotion && drag.session == nil && previous.layout == current.layout
+                            withAnimation(canAnimate ? .default : nil) {
                                 proxy.scrollTo(ScrollTarget.now, anchor: .center)
                             }
                         } else {
                             scrollToStart(proxy, now: context.date)
                         }
                     }
-                    .onChange(of: drag.session?.id) { scrollAnimation.cancel() }
-                    .onDisappear { scrollAnimation.cancel() }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
@@ -248,11 +248,6 @@ struct DayTimeline: View {
                 }
             }
             .frame(width: width - TimelineLayout.trailingInset - 4, height: labelHeight)
-            .background {
-                TimelineScrollAnchor(animation: scrollAnimation)
-                    .frame(width: 1, height: 1)
-                    .accessibilityHidden(true)
-            }
             .id(ScrollTarget.now)
             .padding(.leading, 4)
         }
@@ -288,71 +283,6 @@ struct DayTimeline: View {
     }
 }
 
-/// Locates the current-time line and its native scroll view in the same coordinate space.
-private struct TimelineScrollAnchor: NSViewRepresentable {
-    let animation: TimelineScrollAnimation
-
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { animation.anchor = view }
-}
-
-@MainActor
-private final class TimelineScrollAnimation: NSObject {
-    weak var anchor: NSView?
-    private var displayLink: CADisplayLink?
-    private var motion: Motion?
-
-    private struct Motion {
-        let start: CGFloat
-        let end: CGFloat
-        let startedAt: CFTimeInterval
-        let duration: CFTimeInterval
-    }
-
-    func animateToLine() -> Bool {
-        guard let anchor, let scrollView = anchor.enclosingScrollView,
-              let window = anchor.window, window.isVisible, let screen = window.screen else { return false }
-        let clip = scrollView.contentView
-        let bounds = clip.bounds
-        let line = anchor.convert(NSPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: clip)
-        let proposed = NSRect(x: bounds.minX, y: line.y - bounds.height / 2,
-                              width: bounds.width, height: bounds.height)
-        let end = clip.constrainBoundsRect(proposed).minY
-        let distance = abs(end - bounds.minY)
-        guard distance > 1 else { return false }
-
-        motion = Motion(start: bounds.minY, end: end, startedAt: CACurrentMediaTime(),
-                        duration: 0.26 + min(0.14, distance / 7_500))
-        let displayLink = window.displayLink(target: self, selector: #selector(step))
-        let refreshRate = Float(max(60, screen.maximumFramesPerSecond))
-        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: refreshRate, preferred: refreshRate)
-        self.displayLink = displayLink
-        NotificationCenter.default.addObserver(self, selector: #selector(userDidScroll),
-                                               name: NSScrollView.didLiveScrollNotification, object: scrollView)
-        displayLink.add(to: .main, forMode: .common)
-        return true
-    }
-
-    func cancel() {
-        displayLink?.invalidate()
-        displayLink = nil
-        motion = nil
-        NotificationCenter.default.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: nil)
-    }
-
-    @objc private func step(_ link: CADisplayLink) {
-        guard let motion, let scrollView = anchor?.enclosingScrollView else { cancel(); return }
-        let progress = min(1, max(0, (link.targetTimestamp - motion.startedAt) / motion.duration))
-        let eased = UnitCurve.easeInOut.value(at: progress)
-        let clip = scrollView.contentView
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: motion.start + (motion.end - motion.start) * eased))
-        scrollView.reflectScrolledClipView(clip)
-        if progress == 1 { cancel() }
-    }
-
-    @objc private func userDidScroll(_ notification: Notification) { cancel() }
-}
-
 /// Scrolls the timeline while a dragged task rests near its top or bottom edge.
 private struct TimelineAutoScroll: ViewModifier {
     let direction: Int
@@ -370,7 +300,7 @@ private struct TimelineAutoScroll: ViewModifier {
         let direction: Int
         @State private var position = ScrollPosition()
         @State private var metrics = Metrics()
-        private let pointsPerSecond: CGFloat = 480
+        private let pointsPerSecond: CGFloat = 840
 
         @MainActor
         final class Metrics {

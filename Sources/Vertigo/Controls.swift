@@ -177,7 +177,7 @@ struct TaskCompletionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(PlannerMotion.symbolReplacement(reduceMotion: reduceMotion))
                 .font(.system(size: size, weight: weight))
                 .foregroundStyle(task.isComplete || highlighted ? color : idleColor)
                 .opacity(task.isComplete || highlighted ? 1 : idleOpacity)
@@ -262,7 +262,7 @@ struct CategorySymbolView: View {
 
     var body: some View {
         Image(systemName: category.symbol.rawValue)
-            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+            .contentTransition(PlannerMotion.symbolReplacement(reduceMotion: reduceMotion))
             .symbolRenderingMode(.monochrome)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(tint ?? category.textColor(in: colorScheme))
