@@ -216,9 +216,9 @@ final class PlannerStore: ObservableObject {
         return commit(next, undo: "순서 변경")
     }
 
-    /// Keeps the time when the other day has room for it; otherwise the task waits there unplaced.
+    /// Keeps the time only when requested and the other day has room for it.
     @discardableResult
-    func move(_ id: UUID, to date: Date) -> Bool {
+    func move(_ id: UUID, to date: Date, keepingTime: Bool = true) -> Bool {
         let source = DayPlan.dayKey(selectedDate), target = DayPlan.dayKey(date)
         guard source != target, var task = tasks.first(where: { $0.id == id }), !task.isComplete else { return false }
         var next = data
@@ -226,7 +226,7 @@ final class PlannerStore: ObservableObject {
         reconcileFixedTasks(in: &next, for: [target])
         task.fixedTaskID = nil
         var destination = next.days[target] ?? []
-        if (try? DayPlan.validate(task, among: destination)) == nil { task.startMinute = nil }
+        if !keepingTime || (try? DayPlan.validate(task, among: destination)) == nil { task.startMinute = nil }
         destination.append(task)
         next.days[source]?.removeAll { $0.id == id }
         next.days[target] = destination
@@ -234,9 +234,9 @@ final class PlannerStore: ObservableObject {
     }
 
     @discardableResult
-    func move(_ id: UUID, byDays offset: Int) -> Bool {
+    func move(_ id: UUID, byDays offset: Int, keepingTime: Bool = true) -> Bool {
         guard let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return false }
-        return move(id, to: date)
+        return move(id, to: date, keepingTime: keepingTime)
     }
 
     static let carryOverDays = 7

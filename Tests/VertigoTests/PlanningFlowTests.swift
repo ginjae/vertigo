@@ -24,6 +24,34 @@ struct PlanningFlowTests {
         return manager
     }
 
+    @Test func postponingToTomorrowLeavesTheTaskUnplacedEvenWhenItsTimeIsFree() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            store.selectedDate = day(1)
+            let existing = DayTask(title: "내일 배치할 일")
+            #expect(store.upsert(existing))
+
+            store.selectedDate = day(0)
+            let task = DayTask(title: "미룰 일", duration: 45, kind: .work, startMinute: 480)
+            #expect(store.upsert(task))
+            let undo = undoManager(for: store)
+            #expect(store.move(task.id, byDays: 1, keepingTime: false))
+            #expect(store.tasks.isEmpty)
+
+            store.selectedDate = day(1)
+            var postponed = task
+            postponed.startMinute = nil
+            #expect(store.unscheduled == [existing, postponed])
+            #expect(store.scheduled.isEmpty)
+            let saved = try repository.load()
+            #expect(saved == store.data)
+
+            undo.undo()
+            #expect(store.scheduled == [task])
+            #expect(store.data.days[key(1)] == [existing])
+        }
+    }
+
     @Test func movingToAnotherDayKeepsTheTimeOnlyWhereItIsFree() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])

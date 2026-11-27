@@ -401,7 +401,9 @@ struct TaskMenu: View {
         if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
         if !task.isComplete {
             Divider()
-            Button(viewingToday ? "내일로 미루기" : "다음 날로 옮기기") { store.move(task.id, byDays: 1) }
+            Button(viewingToday ? "내일로 미루기" : "다음 날로 옮기기") {
+                store.move(task.id, byDays: 1, keepingTime: !viewingToday)
+            }
             if !viewingToday { Button("오늘로 옮기기") { store.move(task.id, to: today) } }
         }
         Divider()
