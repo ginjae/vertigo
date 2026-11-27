@@ -24,6 +24,32 @@ struct PlanningFlowTests {
         return manager
     }
 
+    @Test func duplicatingCreatesAnIndependentUnscheduledTask() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let fixed = FixedTask(title: "수업 준비", duration: 45, kind: .work, startMinute: 600)
+            #expect(store.upsertFixedTask(fixed))
+            let scheduled = try #require(store.tasks.first { $0.fixedTaskID == fixed.id })
+            store.toggle(scheduled)
+            let original = try #require(store.tasks.first { $0.isComplete })
+            let undo = undoManager(for: store)
+
+            #expect(store.duplicate(original.id))
+            let copy = try #require(store.unscheduled.first)
+            #expect(copy.id != original.id)
+            #expect(copy == DayTask(id: copy.id, title: fixed.title, duration: fixed.duration, kind: fixed.kind))
+            #expect(store.tasks == [original, copy])
+            #expect(store.fixedTasks == [fixed])
+            #expect(try repository.load() == store.data)
+
+            #expect(undo.undoActionName == "할 일 복제")
+            undo.undo()
+            #expect(store.tasks == [original])
+            undo.redo()
+            #expect(store.tasks == [original, copy])
+        }
+    }
+
     @Test func postponingToTomorrowLeavesTheTaskUnplacedEvenWhenItsTimeIsFree() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])

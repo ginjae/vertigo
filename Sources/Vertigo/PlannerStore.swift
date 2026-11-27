@@ -156,6 +156,13 @@ final class PlannerStore: ObservableObject {
         return commit(next, undo: action ?? (existing == nil ? "할 일 추가" : "할 일 수정"))
     }
 
+    @discardableResult
+    func duplicate(_ id: UUID) -> Bool {
+        guard let task = tasks.first(where: { $0.id == id }) else { return false }
+        let copy = DayTask(title: task.title, duration: task.duration, kind: task.kind)
+        return upsert(copy, action: "할 일 복제")
+    }
+
     func toggle(_ task: DayTask) {
         var next = task
         next.isComplete.toggle()

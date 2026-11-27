@@ -397,6 +397,7 @@ struct TaskMenu: View {
 
     var body: some View {
         Button("수정…", action: edit)
+        Button("복제") { store.duplicate(task.id) }
         Button(task.isComplete ? "완료 취소" : "완료") { store.toggle(task) }
         if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
         if !task.isComplete {
