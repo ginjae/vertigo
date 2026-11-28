@@ -17,6 +17,7 @@ APP="build/Vertigo.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_PATH/Vertigo" "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
+cp LICENSE "$APP/Contents/Resources/"
 
 # Build the macOS icon from the 1024px master.
 ICON_TMP_DIR="$(mktemp -d)"
