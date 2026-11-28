@@ -2,7 +2,7 @@
 
 # Vertigo
 
-<img src="docs/screenshot.png" alt="왼쪽에 할 일 목록, 오른쪽에 하루 타임라인이 나란히 놓인 Vertigo 화면">
+<img src="docs/screenshot.png" alt="왼쪽에 샘플 할 일 목록, 오른쪽에 분류별 색으로 표시한 하루 타임라인이 나란히 놓인 Vertigo 화면">
 
 ## 개요
 
