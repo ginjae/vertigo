@@ -163,13 +163,20 @@ final class PlannerStore: ObservableObject {
         return upsert(copy, action: "할 일 복제")
     }
 
-    func toggle(_ task: DayTask) {
-        var next = task
+    @discardableResult
+    func toggle(_ task: DayTask) -> Bool {
+        guard var next = tasks.first(where: { $0.id == task.id }) else { return false }
         next.isComplete.toggle()
-        upsert(next, action: next.isComplete ? "완료 표시" : "완료 취소")
+        return upsert(next, action: next.isComplete ? "완료 표시" : "완료 취소")
     }
 
-    func remove(_ task: DayTask) { _ = commit(tasks.filter { $0.id != task.id }, undo: "할 일 삭제") }
+    @discardableResult
+    func remove(_ task: DayTask) -> Bool {
+        let current = tasks
+        let remaining = current.filter { $0.id != task.id }
+        guard remaining.count != current.count else { return false }
+        return commit(remaining, undo: "할 일 삭제")
+    }
 
     @discardableResult
     func schedule(_ id: UUID, at minute: Int?) -> Bool {

@@ -3,15 +3,17 @@ import SwiftUI
 struct TaskEditor: View {
     @ObservedObject var store: PlannerStore
     let original: DayTask
+    let holdPresentation: (_ previousTasks: [DayTask], _ animateChange: Bool) -> Void
     @State private var task: DayTask
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: PlannerStore, original: DayTask) {
+    init(store: PlannerStore, original: DayTask, holdPresentation: @escaping ([DayTask], Bool) -> Void) {
         self.store = store
         self.original = original
+        self.holdPresentation = holdPresentation
         var initial = original
         initial.kind = store.category(for: original.kind).id
         _task = State(initialValue: initial)
@@ -31,7 +33,7 @@ struct TaskEditor: View {
             if let errorText { EditorValidationNotice(message: errorText) }
             HStack {
                 if existing {
-                    ActionButton(title: "삭제", role: .destructive) { store.remove(original); dismiss() }
+                    ActionButton(title: "삭제", role: .destructive, action: delete)
                 }
                 Spacer()
                 ActionButton(title: "취소") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -51,9 +53,25 @@ struct TaskEditor: View {
     private func save() {
         do { try DayPlan.validate(task, among: store.tasks) }
         catch { errorText = error.localizedDescription; return }
-        let saved = withTransaction(\.createsTimelineTask, !existing) { store.upsert(task) }
-        if saved { dismiss() }
-        else { errorText = store.message; store.message = nil }
+        let isNew = !existing
+        let previousTasks = store.tasks
+        let saved = withTransaction(\.createsTimelineTask, isNew) { store.upsert(task) }
+        finish(saved, holding: isNew ? nil : previousTasks)
+    }
+
+    private func delete() {
+        let previousTasks = store.tasks
+        finish(store.remove(original), holding: previousTasks, animateChange: true)
+    }
+
+    private func finish(_ saved: Bool, holding previousTasks: [DayTask]?, animateChange: Bool = false) {
+        if saved {
+            if let previousTasks { holdPresentation(previousTasks, animateChange) }
+            dismiss()
+        } else {
+            errorText = store.message
+            store.message = nil
+        }
     }
 }
 

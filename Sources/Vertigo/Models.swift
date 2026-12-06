@@ -31,6 +31,11 @@ struct DayTask: Codable, Identifiable, Equatable {
         guard let startMinute, let endMinute else { return "아직 배치하지 않음" }
         return "\(clockLabel(startMinute))–\(clockLabel(endMinute))"
     }
+
+    func isCurrent(at minute: Int?) -> Bool {
+        guard !isComplete, let minute, let startMinute, let endMinute else { return false }
+        return startMinute <= minute && minute < endMinute
+    }
 }
 
 enum Weekday: Int, Codable, CaseIterable, Identifiable {

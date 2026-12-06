@@ -181,6 +181,12 @@ struct TaskCompletionButton: View {
                 .font(.system(size: size, weight: weight))
                 .foregroundStyle(task.isComplete || highlighted ? color : idleColor)
                 .opacity(task.isComplete || highlighted ? 1 : idleOpacity)
+                .keyframeAnimator(initialValue: 1.0, trigger: task.isComplete) { [reduceMotion] symbol, scale in
+                    symbol.scaleEffect(reduceMotion ? 1 : scale)
+                } keyframes: { _ in
+                    CubicKeyframe(1.16, duration: 0.07)
+                    CubicKeyframe(1.0, duration: 0.10)
+                }
                 .frame(width: size, height: size)
                 .background(Circle().fill(color.opacity(highlighted ? 0.18 : 0)))
                 .overlay(Circle().strokeBorder(color.opacity(highlighted ? 0.65 : 0), lineWidth: 1))

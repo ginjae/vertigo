@@ -20,6 +20,7 @@ enum TimelineLayout {
     static let completionColumnWidth: CGFloat = 18
     static let categoryColumnWidth: CGFloat = 14
     static let completionHit: CGFloat = 28
+    static let expandedCardHeight: CGFloat = 38
     /// A drag resting this close to the top or bottom of the visible timeline scrolls it.
     static let autoScrollZone: CGFloat = 44
 
@@ -263,14 +264,6 @@ struct TaskDragSource: ViewModifier {
     @State private var sessionID: UUID?
 
     func body(content: Content) -> some View {
-        if task.isComplete {
-            content
-        } else {
-            draggable(content)
-        }
-    }
-
-    private func draggable(_ content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planner")) } action: { sourceFrame = $0 }
@@ -289,13 +282,19 @@ struct TaskDragSource: ViewModifier {
                     .onEnded { value in
                         if let sessionID { drag.end(sessionID, at: value.location, store: store) }
                         sessionID = nil
-                    }
+                    },
+                including: task.isComplete ? .subviews : .all
             )
             .opacity(drag.taskID == task.id ? 0.35 : 1)
-            .onDisappear {
-                if let sessionID { drag.cancel(sessionID) }
-                sessionID = nil
+            .onChange(of: task.isComplete) {
+                if task.isComplete { cancelDrag() }
             }
+            .onDisappear(perform: cancelDrag)
+    }
+
+    private func cancelDrag() {
+        if let sessionID { drag.cancel(sessionID) }
+        sessionID = nil
     }
 }
 
@@ -311,7 +310,8 @@ struct TaskDragPreview: View {
                 case .list(let hovering):
                     TaskRowCard(task: session.task, category: store.category(for: session.task.kind), hovering: hovering)
                 case .timeline(let hovering, let pointsPerMinute):
-                    TimelineTaskCard(task: session.task, category: store.category(for: session.task.kind), hovering: hovering, pointsPerMinute: pointsPerMinute)
+                    TimelineTaskCard(task: session.task, category: store.category(for: session.task.kind), hovering: hovering,
+                                     height: TimelineLayout.blockHeight(session.task.duration, pointsPerMinute))
                 }
             }
             .frame(width: frame.width, height: frame.height)

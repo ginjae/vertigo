@@ -2,40 +2,67 @@ import SwiftUI
 
 struct DayTimeline: View {
     @ObservedObject var store: PlannerStore
+    let tasks: [DayTask]
     let drag: TaskDragState
     /// Changes whenever the timeline should return to the current time, even on the same day.
     let scrollRequest: Int
     let edit: (DayTask) -> Void
+    let toggleCompletion: (DayTask) -> Void
     let manageCategories: () -> Void
     @AppStorage(TimelineScale.key) private var storedHourHeight = TimelineScale.standard
+    @State private var appliedHourHeight: CGFloat?
+    @State private var zoomAnchor: ZoomAnchor?
+    @State private var viewport = Viewport()
     @GestureState private var creation: TimeRange?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var hourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
+    private var requestedHourHeight: CGFloat { CGFloat(TimelineScale.nearest(storedHourHeight)) }
+    private var hourHeight: CGFloat { appliedHourHeight ?? requestedHourHeight }
     private var pointsPerMinute: CGFloat { hourHeight / 60 }
+    private var navigationAnimation: Animation? {
+        drag.session == nil ? PlannerMotion.timelineNavigation(reduceMotion: reduceMotion) : nil
+    }
 
     private struct TimeRange: Equatable {
         let start: Int
         let duration: Int
     }
 
-    private struct ScrollLayout: Hashable {
+    private struct ScrollUpdate: Equatable {
         let day: String
+        let hourHeight: CGFloat
+        let request: Int
+    }
+
+    private struct ZoomAnchor: Hashable {
+        let hour: CGFloat
         let hourHeight: CGFloat
     }
 
-    private struct ScrollUpdate: Equatable {
-        let layout: ScrollLayout
-        let request: Int
+    @MainActor
+    private final class Viewport {
+        var gridTop: CGFloat = 0
+        var height: CGFloat = 0
+
+        func centerHour(at hourHeight: CGFloat) -> CGFloat? {
+            guard height > 0 else { return nil }
+            return min(24, max(0, (height / 2 - gridTop) / hourHeight))
+        }
     }
 
     private enum ScrollTarget: Hashable {
         case now
+        case zoom(ZoomAnchor)
+    }
+
+    private enum TimelineSpace: Hashable {
+        case viewport
     }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let nowMinute = Calendar.current.isDateInToday(store.selectedDate) ? DayPlan.minute(context.date) : nil
-            let scrollLayout = ScrollLayout(day: DayPlan.dayKey(store.selectedDate), hourHeight: hourHeight)
+            let day = DayPlan.dayKey(store.selectedDate)
+            let update = ScrollUpdate(day: day, hourHeight: requestedHourHeight, request: scrollRequest)
             VStack(spacing: 0) {
                 header
                 ScrollViewReader { proxy in
@@ -51,42 +78,12 @@ struct DayTimeline: View {
                                         edit(DayTask(title: "", startMinute: minute))
                                     }
                                     .gesture(creationGesture(width: geometry.size.width))
-                                if let nowMinute {
-                                    // Time already spent today sits slightly back.
-                                    Rectangle().fill(Color.primary.opacity(0.035))
-                                        .frame(width: cardWidth, height: CGFloat(nowMinute) * pointsPerMinute)
-                                        .offset(x: TimelineLayout.leadingInset)
-                                        .allowsHitTesting(false)
-                                }
-                                if store.tasks.isEmpty && drag.placement == nil {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
-                                        Text("할 일을 끌어 놓거나, 빈 시간을 끌거나 더블클릭하세요.")
-                                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                                    }
-                                    .padding(16)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                                    .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.trailingInset)
-                                    .offset(y: hourHeight * 9 + 10)
-                                    .allowsHitTesting(false)
-                                    .quietEntrance()
-                                    .opacity(creation == nil ? 1 : 0)
-                                    .accessibilityHidden(creation != nil)
-                                }
-                                ForEach(store.tasks.filter { $0.startMinute != nil }) { task in
-                                    TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: pointsPerMinute,
-                                                  isCurrent: nowMinute.map { !task.isComplete && task.startMinute! <= $0 && $0 < task.endMinute! } ?? false,
-                                                  edit: { edit(task) })
-                                        .frame(width: cardWidth)
-                                        .offset(x: TimelineLayout.leadingInset, y: CGFloat(task.startMinute!) * pointsPerMinute)
-                                        .zIndex(drag.taskID == task.id ? 2 : 0)
-                                        .transition(.opacity)
-                                }
-                                .animation(drag.session == nil ? PlannerMotion.feedback(reduceMotion: reduceMotion) : nil,
-                                           value: store.tasks.filter { $0.startMinute != nil }.map(\.id))
+                                dayContent(nowMinute: nowMinute, cardWidth: cardWidth)
+                                    .id(day)
+                                    .transition(.opacity)
                                 if let placement = drag.placement {
-                                    PlacementPreview(placement: placement, category: store.category(for: placement.task.kind), pointsPerMinute: pointsPerMinute)
+                                    PlacementPreview(placement: placement, category: store.category(for: placement.task.kind),
+                                                     pointsPerMinute: pointsPerMinute, nowMinute: nowMinute)
                                         .frame(width: cardWidth)
                                         .offset(x: TimelineLayout.leadingInset, y: CGFloat(placement.task.startMinute!) * pointsPerMinute)
                                         .allowsHitTesting(false)
@@ -114,32 +111,117 @@ struct DayTimeline: View {
                                 }
                             }
                             .taskDragRegion(.timeline)
-                            .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: store.selectedDate)
+                            .animation(navigationAnimation, value: day)
+                            .animation(navigationAnimation, value: hourHeight)
                         }
                         .frame(height: hourHeight * 24)
+                        .background(alignment: .topLeading) {
+                            if let zoomAnchor {
+                                zoomMarker(zoomAnchor, proxy: proxy)
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { geometry in
+                            geometry.frame(in: .named(TimelineSpace.viewport)).minY
+                        } action: { viewport.gridTop = $0 }
                         .padding(.top, 12).padding(.bottom, 24)
                     }
+                    .coordinateSpace(name: TimelineSpace.viewport)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport.height = $0 }
                     .modifier(TimelineAutoScroll(direction: drag.autoScroll))
                     .taskDragRegion(.timelineViewport)
-                    // A scroll animation belongs to the day and scale where it started.
-                    .id(scrollLayout)
-                    // A Today request can change the selected date in the same update.
-                    .onChange(of: ScrollUpdate(layout: scrollLayout, request: scrollRequest),
-                              initial: true) { previous, current in
-                        if previous.request != current.request {
-                            let canAnimate = !reduceMotion && drag.session == nil && previous.layout == current.layout
-                            withAnimation(canAnimate ? .default : nil) {
-                                proxy.scrollTo(ScrollTarget.now, anchor: .center)
-                            }
-                        } else {
-                            scrollToStart(proxy, now: context.date)
-                        }
+                    .onChange(of: update, initial: true) { previous, current in
+                        updateScroll(from: previous, to: current, proxy: proxy, now: context.date)
                     }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
             .onChange(of: context.date, initial: true) { store.tick(context.date) }
             .onChange(of: hourHeight, initial: true) { drag.pointsPerMinute = pointsPerMinute }
+        }
+    }
+
+    private func dayContent(nowMinute: Int?, cardWidth: CGFloat) -> some View {
+        let scheduled = tasks.filter { $0.startMinute != nil }
+        return ZStack(alignment: .topLeading) {
+            if let nowMinute {
+                Rectangle().fill(Color.primary.opacity(0.035))
+                    .frame(width: cardWidth, height: CGFloat(nowMinute) * pointsPerMinute)
+                    .offset(x: TimelineLayout.leadingInset)
+                    .allowsHitTesting(false)
+            }
+            if tasks.isEmpty && drag.placement == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("오늘의 시간을 만들어 보세요").font(.system(size: 14, weight: .bold))
+                    Text("할 일을 끌어 놓거나, 빈 시간을 끌거나 더블클릭하세요.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.leading, TimelineLayout.leadingInset).padding(.trailing, TimelineLayout.trailingInset)
+                .offset(y: hourHeight * 9 + 10)
+                .allowsHitTesting(false)
+                .opacity(creation == nil ? 1 : 0)
+                .accessibilityHidden(creation != nil)
+                .transition(.opacity)
+            }
+            ForEach(scheduled) { task in
+                TimelineBlock(task: task, store: store, drag: drag, pointsPerMinute: pointsPerMinute,
+                              nowMinute: nowMinute,
+                              toggle: { toggleCompletion(task) }, edit: { edit(task) })
+                    .frame(width: cardWidth)
+                    .offset(x: TimelineLayout.leadingInset)
+                    .zIndex(drag.taskID == task.id ? 2 : 1)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(drag.session == nil ? PlannerMotion.taskChange(reduceMotion: reduceMotion) : nil,
+                   value: scheduled.map(\.id))
+        .animation(drag.session == nil ? PlannerMotion.taskChange(reduceMotion: reduceMotion) : nil,
+                   value: tasks.isEmpty)
+    }
+
+    private func updateScroll(from previous: ScrollUpdate, to current: ScrollUpdate, proxy: ScrollViewProxy, now: Date) {
+        let changedDay = previous.day != current.day
+        let wantsNow = previous.request != current.request
+        let changedScale = previous.hourHeight != current.hourHeight
+        if changedScale, !changedDay, !wantsNow,
+           let center = zoomAnchor?.hour ?? viewport.centerHour(at: previous.hourHeight) {
+            zoomAnchor = ZoomAnchor(hour: center, hourHeight: current.hourHeight)
+        } else {
+            zoomAnchor = nil
+        }
+        appliedHourHeight = current.hourHeight
+
+        if wantsNow {
+            withAnimation(navigationAnimation) {
+                proxy.scrollTo(ScrollTarget.now, anchor: .center)
+            }
+        } else if changedDay {
+            withAnimation(navigationAnimation) { scrollToStart(proxy, now: now) }
+        } else if previous == current {
+            scrollToStart(proxy, now: now)
+        }
+    }
+
+    private func zoomMarker(_ anchor: ZoomAnchor, proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: max(0, anchor.hour * anchor.hourHeight - 0.5))
+            Color.clear.frame(height: 1).id(ScrollTarget.zoom(anchor))
+        }
+        .id(anchor)
+        .allowsHitTesting(false)
+        // Resolve the scroll target after the grid has its new layout size.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+            guard zoomAnchor == anchor else { return }
+            withAnimation(navigationAnimation) {
+                proxy.scrollTo(ScrollTarget.zoom(anchor), anchor: .center)
+            }
+        }
+        .task(id: anchor) {
+            try? await Task.sleep(for: .seconds(PlannerMotion.timelineNavigationDuration))
+            if !Task.isCancelled && zoomAnchor == anchor { zoomAnchor = nil }
         }
     }
 
@@ -200,9 +282,10 @@ struct DayTimeline: View {
                             path.addLine(to: CGPoint(x: proxy.size.width, y: 0))
                         }.stroke(.quaternary, lineWidth: 1)
                         Path { path in
-                            path.move(to: CGPoint(x: 0, y: hourHeight / 2))
-                            path.addLine(to: CGPoint(x: proxy.size.width, y: hourHeight / 2))
+                            path.move(to: .zero)
+                            path.addLine(to: CGPoint(x: proxy.size.width, y: 0))
                         }.stroke(.quaternary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                            .offset(y: hourHeight / 2)
                     }
                 }
                 .padding(.leading, 10).padding(.trailing, TimelineLayout.trailingInset)
@@ -362,16 +445,18 @@ private struct PlacementPreview: View {
     let placement: TaskPlacement
     let category: TaskCategory
     let pointsPerMinute: CGFloat
+    let nowMinute: Int?
     @Environment(\.colorScheme) private var colorScheme
     private var color: Color { placement.isValid ? category.textColor(in: colorScheme) : .red }
     private var height: CGFloat { TimelineLayout.blockHeight(placement.task.duration, pointsPerMinute) }
+    private var isCurrent: Bool { placement.isValid && placement.task.isCurrent(at: nowMinute) }
 
     var body: some View {
-        TimelineTaskCard(task: placement.task, category: category, hovering: true, pointsPerMinute: pointsPerMinute,
-                         tint: placement.isValid ? nil : .red)
+        TimelineTaskCard(task: placement.task, category: category, hovering: true, height: height,
+                         tint: placement.isValid ? nil : .red, isCurrent: isCurrent)
             .overlay {
                 RoundedRectangle(cornerRadius: min(6, height / 3))
-                    .strokeBorder(color.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .strokeBorder(color.opacity(isCurrent ? 0.3 : 0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
             }
             .overlay(alignment: .trailing) {
                 if !placement.isValid && height >= 16 {
@@ -391,6 +476,7 @@ private struct PlacementPreview: View {
 struct TaskMenu: View {
     let task: DayTask
     @ObservedObject var store: PlannerStore
+    let toggle: () -> Void
     let edit: () -> Void
     private var today: Date { Calendar.current.startOfDay(for: .now) }
     private var viewingToday: Bool { Calendar.current.isDate(store.selectedDate, inSameDayAs: today) }
@@ -398,7 +484,7 @@ struct TaskMenu: View {
     var body: some View {
         Button("수정…", action: edit)
         Button("복제") { store.duplicate(task.id) }
-        Button(task.isComplete ? "완료 취소" : "완료") { store.toggle(task) }
+        Button(task.isComplete ? "완료 취소" : "완료", action: toggle)
         if task.startMinute != nil { Button("시간 배치 해제") { store.schedule(task.id, at: nil) } }
         if !task.isComplete {
             Divider()
@@ -417,7 +503,8 @@ private struct TimelineBlock: View {
     @ObservedObject var store: PlannerStore
     let drag: TaskDragState
     let pointsPerMinute: CGFloat
-    let isCurrent: Bool
+    let nowMinute: Int?
+    let toggle: () -> Void
     let edit: () -> Void
     @State private var hovering = false
     @State private var resizedTask: DayTask?
@@ -426,42 +513,46 @@ private struct TimelineBlock: View {
     /// Both the position and height follow the edge being dragged.
     private var shown: DayTask { resizedTask ?? task }
     private var height: CGFloat { TimelineLayout.blockHeight(shown.duration, pointsPerMinute) }
+    private var isCurrent: Bool { drag.taskID != task.id && shown.isCurrent(at: nowMinute) }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            draggableCard
-            TaskCompletionButton(task: task, size: TimelineLayout.completionSize(for: height),
-                                 color: category.textColor(in: colorScheme),
-                                 idleColor: category.textColor(in: colorScheme), idleOpacity: 0.6,
-                                 hitSize: min(TimelineLayout.completionHit, height), action: { store.toggle(task) })
-                .frame(width: TimelineLayout.completionHit, height: height)
-                .offset(x: TimelineLayout.completionCenter - TimelineLayout.completionHit / 2)
-            if !task.isComplete {
-                resizeHandle(atTop: true)
-                resizeHandle(atTop: false)
-            }
+        TimelineBlockFrame(top: CGFloat(shown.startMinute ?? 0) * pointsPerMinute, height: height) { height, expanded in
+            draggableCard(height: height, expanded: expanded)
+                .overlay(alignment: .leading) {
+                    TaskCompletionButton(task: task, size: TimelineLayout.completionSize(for: height),
+                                         color: category.textColor(in: colorScheme),
+                                         idleColor: category.textColor(in: colorScheme), idleOpacity: 0.6,
+                                         hitSize: min(TimelineLayout.completionHit, height), action: toggle)
+                        .frame(width: TimelineLayout.completionHit)
+                        .offset(x: TimelineLayout.completionCenter - TimelineLayout.completionHit / 2)
+                }
+                .overlay(alignment: .top) {
+                    if !task.isComplete { resizeHandle(atTop: true, height: height) }
+                }
+                .overlay(alignment: .bottom) {
+                    if !task.isComplete { resizeHandle(atTop: false, height: height) }
+                }
         }
-        .frame(height: height, alignment: .top)
-        .offset(y: CGFloat((shown.startMinute ?? 0) - (task.startMinute ?? 0)) * pointsPerMinute)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(task.title), \(shown.timeLabel)")
         .onDisappear { resizedTask = nil }
     }
 
-    private var draggableCard: some View {
+    private func draggableCard(height: CGFloat, expanded: Double) -> some View {
         TimelineTaskCard(task: shown, category: category, hovering: hovering || resizedTask != nil,
-                         pointsPerMinute: pointsPerMinute, isCurrent: isCurrent, showsCompletion: false)
+                         height: height, expandedFraction: expanded, animatesTime: resizedTask != nil,
+                         isCurrent: isCurrent, showsCompletion: false)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: edit)
-        .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
+        .contextMenu { TaskMenu(task: task, store: store, toggle: toggle, edit: edit) }
         .help("\(task.title) · \(task.timeLabel)")
         .modifier(TaskDragSource(task: task, store: store, drag: drag,
                                  appearance: .timeline(hovering: hovering, pointsPerMinute: pointsPerMinute)))
     }
 
     /// Sits above the card as a sibling, so resizing never starts a move.
-    private func resizeHandle(atTop: Bool) -> some View {
+    private func resizeHandle(atTop: Bool, height: CGFloat) -> some View {
         Color.clear
             .frame(height: min(7, height / 3))
             .contentShape(Rectangle())
@@ -491,7 +582,37 @@ private struct TimelineBlock: View {
                     }
             )
             .padding(.leading, TimelineLayout.completionCenter + TimelineLayout.completionHit / 2)
-            .frame(maxHeight: .infinity, alignment: atTop ? .top : .bottom)
             .accessibilityHidden(true)
+    }
+}
+
+/// The card and its controls lay out from the same samples during a move or resize.
+nonisolated struct TimelineBlockFrame<Content: View>: View, Animatable {
+    private var top: CGFloat
+    private var height: CGFloat
+    private var expanded: Double
+    private let content: @MainActor (CGFloat, Double) -> Content
+
+    init(top: CGFloat, height: CGFloat, @ViewBuilder content: @escaping @MainActor (CGFloat, Double) -> Content) {
+        self.top = top
+        self.height = height
+        self.expanded = height >= TimelineLayout.expandedCardHeight ? 1 : 0
+        self.content = content
+    }
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>> {
+        get { AnimatablePair(top, AnimatablePair(height, expanded)) }
+        set {
+            top = newValue.first
+            height = newValue.second.first
+            expanded = newValue.second.second
+        }
+    }
+
+    @MainActor var body: some View {
+        content(height, expanded)
+            .offset(y: top)
+            // Apply each sample directly. The layout inside it has already been interpolated.
+            .transaction { $0.animation = nil }
     }
 }

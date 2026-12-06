@@ -9,6 +9,8 @@ struct PlannerView: View {
     @FocusState private var newTaskFocused: Bool
     @FocusState private var durationFocused: Bool
     @State private var editor: DayTask?
+    @State private var editorPresentation: EditorPresentation?
+    @State private var completionHolds: [UUID: CompletionHold] = [:]
     @State private var showingCalendar = false
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
@@ -22,8 +24,26 @@ struct PlannerView: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private struct EditorPresentation {
+        let date: Date
+        let tasks: [DayTask]
+        let animatesChange: Bool
+    }
+
+    private struct CompletionHold: Equatable {
+        let id = UUID()
+        let wasComplete: Bool
+    }
+
+    private var displayedTasks: [DayTask] {
+        if let editorPresentation, editorPresentation.date == store.selectedDate {
+            return editorPresentation.tasks
+        }
+        return store.tasks
+    }
+
     private var listAnimation: Animation? {
-        drag.session == nil ? PlannerMotion.layout(reduceMotion: reduceMotion) : nil
+        drag.session == nil ? PlannerMotion.taskChange(reduceMotion: reduceMotion) : nil
     }
 
     private var isBusy: Bool {
@@ -37,8 +57,8 @@ struct PlannerView: View {
             HStack(spacing: 0) {
                 taskList.frame(width: CGFloat(TaskListWidth.clamped(listWidth)), alignment: .leading)
                 TaskListWidthHandle(width: $listWidth)
-                DayTimeline(store: store, drag: drag, scrollRequest: scrollRequest,
-                            edit: { editor = $0 }, manageCategories: showCategories)
+                DayTimeline(store: store, tasks: displayedTasks, drag: drag, scrollRequest: scrollRequest,
+                            edit: { editor = $0 }, toggleCompletion: toggleCompletion, manageCategories: showCategories)
             }
         }
         .coordinateSpace(name: "planner")
@@ -95,7 +115,13 @@ struct PlannerView: View {
         .onAppear { normalizeDraftKind(); focusNewTask() }
         .onChange(of: undoManager, initial: true) { store.undoManager = undoManager }
         .onChange(of: store.categories.map(\.id)) { normalizeDraftKind() }
-        .onChange(of: store.selectedDate) { showingCalendar = false; drag.reset(); focusNewTask() }
+        .onChange(of: store.selectedDate) {
+            completionHolds.removeAll()
+            showingCalendar = false
+            drag.reset()
+            focusNewTask()
+        }
+        .onChange(of: reduceMotion) { if reduceMotion { completionHolds.removeAll() } }
         .onChange(of: editor != nil) { if editor != nil { newTaskFocused = false } }
         .onChange(of: showingCalendar) {
             if showingCalendar { newTaskFocused = false }
@@ -113,7 +139,15 @@ struct PlannerView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
             if let window = notification.object as? NSWindow, window === NSApp.mainWindow { focusNewTask() }
         }
-        .sheet(item: $editor, onDismiss: focusNewTask) { task in TaskEditor(store: store, original: task) }
+        .sheet(item: $editor, onDismiss: finishEditing) { task in
+            TaskEditor(store: store, original: task) { previousTasks, animateChange in
+                if !reduceMotion {
+                    // Keep the old row and block visible until the native sheet has closed.
+                    editorPresentation = EditorPresentation(date: store.selectedDate, tasks: previousTasks,
+                                                            animatesChange: animateChange)
+                }
+            }
+        }
         .sheet(isPresented: $showingFixedTasks, onDismiss: focusNewTask) { FixedTasksView(store: store) }
         .sheet(isPresented: $showingCategories, onDismiss: focusNewTask) { CategoriesView(store: store) }
         .alert("계획을 확인해 주세요", isPresented: Binding(
@@ -147,7 +181,7 @@ struct PlannerView: View {
             if !store.tasks.isEmpty { summary.transition(.opacity) }
         }
         .padding(.horizontal, 24).padding(.vertical, 14)
-        .animation(PlannerMotion.feedback(reduceMotion: reduceMotion), value: store.selectedDate)
+        .animation(PlannerMotion.timelineNavigation(reduceMotion: reduceMotion), value: store.selectedDate)
         .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: store.tasks.isEmpty)
     }
 
@@ -218,24 +252,28 @@ struct PlannerView: View {
             .padding(.horizontal, 14).padding(.bottom, 18)
 
             GeometryReader { viewport in
+                let tasks = displayedTasks
+                let pending = tasks.filter { !isInCompletedSection($0) }
+                let unplaced = pending.filter { $0.startMinute == nil }
+                let scheduled = pending.filter { $0.startMinute != nil }.sorted { $0.startMinute! < $1.startMinute! }
+                let done = tasks.filter(isInCompletedSection)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if showsCarryOver { carryOverBanner.transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion)) }
-                        if store.tasks.isEmpty { emptyList.transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion)) }
+                        if tasks.isEmpty { emptyList.transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion)) }
                         else {
-                            taskSection("배치할 일", tasks: store.unscheduled, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsDrops: true)
+                            taskSection("배치할 일", tasks: unplaced, emptyHint: "모든 할 일이 제자리를 찾았어요.", acceptsDrops: true)
                                 .taskDragRegion(.unscheduled)
-                            if !store.scheduled.isEmpty {
-                                taskSection("시간이 정해진 일", tasks: store.scheduled, collapsed: $scheduledCollapsed)
+                            if !scheduled.isEmpty {
+                                taskSection("시간이 정해진 일", tasks: scheduled, collapsed: $scheduledCollapsed)
                             }
-                            let done = store.tasks.filter(\.isComplete)
                             if !done.isEmpty { taskSection("완료", tasks: done, collapsed: $completedCollapsed) }
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
-                    .animation(listAnimation, value: store.tasks)
-                    .animation(listAnimation, value: showsCarryOver)
+                    .animation(listAnimation, value: [unplaced.map(\.id), scheduled.map(\.id), done.map(\.id)])
+                    .animation(PlannerMotion.layout(reduceMotion: reduceMotion), value: showsCarryOver)
                     .transaction { transaction in
                         // Keep the sidebar still during a drag or when the selected range becomes a task.
                         if drag.session != nil || transaction.createsTimelineTask {
@@ -310,9 +348,10 @@ struct PlannerView: View {
                     Text(emptyHint).font(.system(size: 11)).foregroundStyle(.tertiary).padding(6)
                 }
                 ForEach(tasks) { task in
-                    let row = TaskRow(task: task, store: store, drag: drag, edit: { editor = task })
+                    let row = TaskRow(task: task, store: store, drag: drag,
+                                      toggle: { toggleCompletion(task) }, edit: { editor = task })
                         .matchedGeometryEffect(id: task.id, in: taskRowSpace, properties: .position)
-                        .transition(PlannerMotion.rowTransition(reduceMotion: reduceMotion))
+                        .transition(PlannerMotion.taskRowTransition(reduceMotion: reduceMotion))
                     if acceptsDrops {
                         row.taskRowFrame(task.id)
                             .overlay { ReorderMark(drag: drag, row: task.id, isLast: task.id == tasks.last?.id) }
@@ -357,6 +396,38 @@ struct PlannerView: View {
 
     private var returningTask: DayTask? {
         store.tasks.first { $0.id == drag.taskID && $0.startMinute != nil && !$0.isComplete }
+    }
+
+    private func isInCompletedSection(_ task: DayTask) -> Bool {
+        completionHolds[task.id]?.wasComplete ?? task.isComplete
+    }
+
+    private func toggleCompletion(_ task: DayTask) {
+        guard let current = store.tasks.first(where: { $0.id == task.id }), store.toggle(current) else { return }
+        let wasComplete = completionHolds[task.id]?.wasComplete ?? current.isComplete
+        guard !reduceMotion, drag.session == nil, wasComplete == current.isComplete else {
+            completionHolds[task.id] = nil
+            return
+        }
+
+        // Keep the saved state visible in its old row until the check has settled.
+        let hold = CompletionHold(wasComplete: wasComplete)
+        completionHolds[task.id] = hold
+        Task { @MainActor in
+            try? await Task.sleep(for: PlannerMotion.completionHold)
+            guard completionHolds[task.id] == hold else { return }
+            completionHolds[task.id] = nil
+        }
+    }
+
+    private func finishEditing() {
+        if let presentation = editorPresentation {
+            let animation = presentation.animatesChange ? PlannerMotion.taskChange(reduceMotion: reduceMotion) : nil
+            var transaction = Transaction(animation: animation)
+            transaction.disablesAnimations = animation == nil
+            withTransaction(transaction) { editorPresentation = nil }
+        }
+        focusNewTask()
     }
 
     private func addTask() {
@@ -514,13 +585,14 @@ private struct TaskRow: View {
     let task: DayTask
     @ObservedObject var store: PlannerStore
     let drag: TaskDragState
+    let toggle: () -> Void
     let edit: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        TaskRowCard(task: task, category: store.category(for: task.kind), hovering: hovering, toggle: { store.toggle(task) }, edit: edit)
+        TaskRowCard(task: task, category: store.category(for: task.kind), hovering: hovering, toggle: toggle, edit: edit)
             .onHover { hovering = $0 }
-            .contextMenu { TaskMenu(task: task, store: store, edit: edit) }
+            .contextMenu { TaskMenu(task: task, store: store, toggle: toggle, edit: edit) }
             .modifier(TaskDragSource(task: task, store: store, drag: drag, appearance: .list(hovering: hovering)))
     }
 }

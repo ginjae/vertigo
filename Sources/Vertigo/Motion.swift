@@ -13,6 +13,9 @@ extension Transaction {
 
 /// Short, non-repeating motion shared by the planner's interactions.
 enum PlannerMotion {
+    static let completionHold: Duration = .milliseconds(170)
+    static let timelineNavigationDuration = 0.24
+
     static func hover(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .easeOut(duration: 0.06)
     }
@@ -29,6 +32,14 @@ enum PlannerMotion {
         reduceMotion ? nil : .easeInOut(duration: 0.12)
     }
 
+    static func taskChange(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.20)
+    }
+
+    static func timelineNavigation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: timelineNavigationDuration)
+    }
+
     static func symbolReplacement(reduceMotion: Bool) -> ContentTransition {
         reduceMotion ? .identity : .symbolEffect(.replace, options: .speed(2))
     }
@@ -37,6 +48,13 @@ enum PlannerMotion {
         reduceMotion ? .opacity : .asymmetric(
             insertion: .opacity.combined(with: .offset(y: 4)),
             removal: .opacity
+        )
+    }
+
+    static func taskRowTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .identity : .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 4)),
+            removal: .opacity.combined(with: .scale(scale: 0.98, anchor: .leading))
         )
     }
 }

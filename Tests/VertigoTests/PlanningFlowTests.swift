@@ -307,6 +307,29 @@ struct PlanningFlowTests {
         }
     }
 
+    @Test func completionUsesTheCurrentTaskWhenTheDisplayedCardIsOlder() throws {
+        try withRepository { repository in
+            let store = PlannerStore(repository: repository, defaultMeals: [])
+            let displayed = DayTask(title: "편집 전")
+            #expect(store.upsert(displayed))
+
+            var edited = displayed
+            edited.title = "편집 후"
+            edited.startMinute = 540
+            #expect(store.upsert(edited))
+
+            #expect(store.toggle(displayed))
+            edited.isComplete = true
+            #expect(store.tasks == [edited])
+            let saved = try repository.load()
+            #expect(saved == store.data)
+
+            #expect(store.remove(edited))
+            #expect(!store.toggle(displayed))
+            #expect(store.tasks.isEmpty)
+        }
+    }
+
     @Test func failedAndUnchangedSavesLeaveNothingToUndo() throws {
         try withRepository { repository in
             let store = PlannerStore(repository: repository, defaultMeals: [])
