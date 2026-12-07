@@ -28,7 +28,6 @@ struct DayTimeline: View {
     }
 
     private struct ScrollUpdate: Equatable {
-        let day: String
         let hourHeight: CGFloat
         let request: Int
     }
@@ -62,7 +61,7 @@ struct DayTimeline: View {
         TimelineView(.everyMinute) { context in
             let nowMinute = Calendar.current.isDateInToday(store.selectedDate) ? DayPlan.minute(context.date) : nil
             let day = DayPlan.dayKey(store.selectedDate)
-            let update = ScrollUpdate(day: day, hourHeight: requestedHourHeight, request: scrollRequest)
+            let update = ScrollUpdate(hourHeight: requestedHourHeight, request: scrollRequest)
             VStack(spacing: 0) {
                 header
                 ScrollViewReader { proxy in
@@ -183,10 +182,9 @@ struct DayTimeline: View {
     }
 
     private func updateScroll(from previous: ScrollUpdate, to current: ScrollUpdate, proxy: ScrollViewProxy, now: Date) {
-        let changedDay = previous.day != current.day
         let wantsNow = previous.request != current.request
         let changedScale = previous.hourHeight != current.hourHeight
-        if changedScale, !changedDay, !wantsNow,
+        if changedScale, !wantsNow,
            let center = zoomAnchor?.hour ?? viewport.centerHour(at: previous.hourHeight) {
             zoomAnchor = ZoomAnchor(hour: center, hourHeight: current.hourHeight)
         } else {
@@ -198,8 +196,6 @@ struct DayTimeline: View {
             withAnimation(navigationAnimation) {
                 proxy.scrollTo(ScrollTarget.now, anchor: .center)
             }
-        } else if changedDay {
-            withAnimation(navigationAnimation) { scrollToStart(proxy, now: now) }
         } else if previous == current {
             scrollToStart(proxy, now: now)
         }
