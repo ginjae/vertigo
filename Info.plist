@@ -9,8 +9,8 @@
   <key>CFBundleLocalizations</key><array><string>ko</string></array>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.3.1</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>0.4.0</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSCalendarsFullAccessUsageDescription</key>
   <string>오늘 일정을 확인하고 선택한 항목을 Vertigo로 가져오려면 캘린더 전체 접근이 필요합니다. 원본 일정은 변경하지 않습니다.</string>
