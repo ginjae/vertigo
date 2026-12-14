@@ -12,6 +12,7 @@ struct PlannerView: View {
     @State private var editorPresentation: EditorPresentation?
     @State private var completionHolds: [UUID: CompletionHold] = [:]
     @State private var showingCalendar = false
+    @State private var showingDayStart = false
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
     @State private var drag = TaskDragState()
@@ -21,6 +22,8 @@ struct PlannerView: View {
     @AppStorage("scheduledSectionCollapsed") private var scheduledCollapsed = false
     @AppStorage("completedSectionCollapsed") private var completedCollapsed = false
     @AppStorage("carryOverDismissedDay") private var carryOverDismissedDay = ""
+    @AppStorage("automaticDayStart") private var automaticDayStart = true
+    @AppStorage("lastDayStart") private var lastDayStart = ""
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,7 +50,7 @@ struct PlannerView: View {
     }
 
     private var isBusy: Bool {
-        editor != nil || showingFixedTasks || showingCategories || store.message != nil
+        editor != nil || showingDayStart || showingFixedTasks || showingCategories || store.message != nil
     }
 
     var body: some View {
@@ -70,6 +73,11 @@ struct PlannerView: View {
         .quietEntrance()
         .respectsReducedMotion()
         .toolbar {
+            ToolbarItem {
+                ActionButton(title: "하루 시작", systemImage: "sunrise", action: showDayStart)
+                    .help("오늘의 캘린더 일정과 지난 할 일 가져오기")
+                    .disabled(store.storageFailed)
+            }
             ToolbarItem {
                 ActionButton(title: "고정 할 일 관리", systemImage: "pin", action: showFixedTasks)
                     .help("반복할 요일과 시간 관리")
@@ -112,13 +120,14 @@ struct PlannerView: View {
             }
         }
         .defaultFocus($newTaskFocused, true)
-        .onAppear { normalizeDraftKind(); focusNewTask() }
+        .onAppear { normalizeDraftKind(); startDayIfNeeded(); focusNewTask() }
         .onChange(of: undoManager, initial: true) { store.undoManager = undoManager }
         .onChange(of: store.categories.map(\.id)) { normalizeDraftKind() }
         .onChange(of: store.selectedDate) {
             completionHolds.removeAll()
             showingCalendar = false
             drag.reset()
+            startDayIfNeeded()
             focusNewTask()
         }
         .onChange(of: reduceMotion) { if reduceMotion { completionHolds.removeAll() } }
@@ -135,7 +144,11 @@ struct PlannerView: View {
         .onChange(of: drag.session?.id) { if drag.session == nil { focusNewTask() } }
         .onReceive(actions.requests) { perform($0) }
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focusNewTask() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in focusNewTask() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.tick(.now)
+            startDayIfNeeded()
+            focusNewTask()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
             if let window = notification.object as? NSWindow, window === NSApp.mainWindow { focusNewTask() }
         }
@@ -148,10 +161,15 @@ struct PlannerView: View {
                 }
             }
         }
+        .sheet(isPresented: $showingDayStart, onDismiss: focusNewTask) {
+            DayStartView(store: store, day: store.selectedDate, automatic: $automaticDayStart)
+                .onAppear { lastDayStart = DayPlan.dayKey(store.selectedDate) }
+                .id(DayPlan.dayKey(store.selectedDate))
+        }
         .sheet(isPresented: $showingFixedTasks, onDismiss: focusNewTask) { FixedTasksView(store: store) }
         .sheet(isPresented: $showingCategories, onDismiss: focusNewTask) { CategoriesView(store: store) }
         .alert("계획을 확인해 주세요", isPresented: Binding(
-            get: { !showingFixedTasks && !showingCategories && store.message != nil },
+            get: { !showingDayStart && !showingFixedTasks && !showingCategories && store.message != nil },
             set: { if !$0 { store.message = nil } }
         )) {
             if store.storageFailed {
@@ -457,6 +475,7 @@ struct PlannerView: View {
         case .today: goToToday()
         case .previousDay: store.stepDay(-1)
         case .nextDay: store.stepDay(1)
+        case .startDay: showDayStart()
         case .manageFixedTasks: showFixedTasks()
         case .manageCategories: showCategories()
         }
@@ -465,6 +484,21 @@ struct PlannerView: View {
     private func goToToday() {
         store.selectedDate = Calendar.current.startOfDay(for: .now)
         scrollRequest += 1
+    }
+
+    private func startDayIfNeeded() {
+        guard automaticDayStart, Calendar.current.isDateInToday(store.selectedDate),
+              lastDayStart != DayPlan.dayKey(.now), !showingCalendar, drag.session == nil else { return }
+        showDayStart()
+    }
+
+    private func showDayStart() {
+        guard !isBusy, !store.storageFailed else { return }
+        newTaskFocused = false
+        showingCalendar = false
+        drag.reset()
+        if !Calendar.current.isDateInToday(store.selectedDate) { goToToday() }
+        showingDayStart = true
     }
 
     private func showFixedTasks() {
@@ -484,8 +518,7 @@ struct PlannerView: View {
     private func focusNewTask() {
         // Wait for native sheets and menus to finish returning their first responder.
         Task { @MainActor in
-            guard !durationFocused, editor == nil, !showingCalendar, !showingFixedTasks, !showingCategories,
-                  store.message == nil, drag.session == nil else { return }
+            guard !durationFocused, !showingCalendar, !isBusy, drag.session == nil else { return }
             newTaskFocused = true
         }
     }

@@ -258,7 +258,7 @@ final class PlannerStore: ObservableObject {
     /// Unfinished tasks from the last week. Repeating tasks return on their own, so they are left out.
     var carryOverTasks: [DayTask] { carryOverSources.flatMap(\.tasks) }
 
-    private var carryOverSources: [(key: String, tasks: [DayTask])] {
+    var carryOverSources: [(key: String, tasks: [DayTask])] {
         let today = Calendar.current.startOfDay(for: .now)
         return (1...Self.carryOverDays).reversed().compactMap { offset in
             guard let date = Calendar.current.date(byAdding: .day, value: -offset, to: today) else { return nil }
@@ -270,22 +270,44 @@ final class PlannerStore: ObservableObject {
 
     @discardableResult
     func carryOverToToday() -> Bool {
-        let sources = carryOverSources
-        guard !sources.isEmpty else { return false }
+        importToday(events: [], carryOverIDs: Set(carryOverTasks.map(\.id)))
+    }
+
+    func calendarImports(_ events: [CalendarEvent], selected: Set<String>) -> [CalendarImport] {
+        guard !events.isEmpty else { return [] }
         let today = DayPlan.dayKey(.now)
+        // A local task retains its source even after it is edited or postponed.
+        let imported = Set(data.days.values.joined().compactMap(\.calendarEventID))
+        return CalendarImport.preview(events.filter { $0.dayKey == today }, selected: selected,
+                                      existing: data.days[today] ?? [], imported: imported, kind: category(for: .work).id)
+    }
+
+    /// Save both sections together so a failed write or a single undo restores every source day.
+    @discardableResult
+    func importToday(events: [CalendarEvent], carryOverIDs: Set<UUID>) -> Bool {
+        let today = DayPlan.dayKey(.now)
+        guard events.allSatisfy({ $0.dayKey == today }) else {
+            message = "날짜가 바뀌었습니다. 오늘 일정을 다시 확인해 주세요."
+            return false
+        }
         var next = data
         var tasks = next.days[today] ?? []
-        for source in sources {
-            let moved = Set(source.tasks.map(\.id))
-            next.days[source.key]?.removeAll { moved.contains($0.id) }
-            tasks += source.tasks.map { task in
+        let additions = calendarImports(events, selected: Set(events.map(\.id))).compactMap(\.task)
+        tasks += additions
+        for source in carryOverSources {
+            let moved = source.tasks.filter { carryOverIDs.contains($0.id) }
+            guard !moved.isEmpty else { continue }
+            let ids = Set(moved.map(\.id))
+            next.days[source.key]?.removeAll { ids.contains($0.id) }
+            tasks += moved.map { task in
                 var unplaced = task
                 unplaced.startMinute = nil
                 return unplaced
             }
         }
+        guard tasks.count > (data.days[today]?.count ?? 0) else { return false }
         next.days[today] = tasks
-        return persist(next, undo: "지난 할 일 가져오기")
+        return persist(next, undo: additions.isEmpty ? "지난 할 일 가져오기" : "오늘 일정 가져오기")
     }
 
     private func commit(_ tasks: [DayTask], undo action: String) -> Bool {
@@ -432,7 +454,9 @@ final class PlannerStore: ObservableObject {
                 if (try? DayPlan.validate(updated, among: tasks)) != nil { tasks[index] = updated }
             }
             for fixed in templates where fixed.occurs(on: key) && !applied.contains(fixed.id) {
-                if let index = tasks.firstIndex(where: { $0.fixedTaskID == fixed.id || ($0.fixedTaskID == nil && fixed.matches($0)) }) {
+                if let index = tasks.firstIndex(where: {
+                    $0.fixedTaskID == fixed.id || ($0.fixedTaskID == nil && $0.calendarEventID == nil && fixed.matches($0))
+                }) {
                     tasks[index].fixedTaskID = fixed.id
                     applied.insert(fixed.id)
                     continue

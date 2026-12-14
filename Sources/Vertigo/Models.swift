@@ -25,6 +25,7 @@ struct DayTask: Codable, Identifiable, Equatable {
     var isComplete = false
     var startMinute: Int?
     var fixedTaskID: UUID?
+    var calendarEventID: String?
 
     var endMinute: Int? { startMinute.map { $0 + duration } }
     var timeLabel: String {
