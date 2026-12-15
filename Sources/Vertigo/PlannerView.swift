@@ -12,7 +12,7 @@ struct PlannerView: View {
     @State private var editorPresentation: EditorPresentation?
     @State private var completionHolds: [UUID: CompletionHold] = [:]
     @State private var showingCalendar = false
-    @State private var showingDayStart = false
+    @State private var showingCalendarImport = false
     @State private var showingFixedTasks = false
     @State private var showingCategories = false
     @State private var drag = TaskDragState()
@@ -50,7 +50,7 @@ struct PlannerView: View {
     }
 
     private var isBusy: Bool {
-        editor != nil || showingDayStart || showingFixedTasks || showingCategories || store.message != nil
+        editor != nil || showingCalendarImport || showingFixedTasks || showingCategories || store.message != nil
     }
 
     var body: some View {
@@ -73,15 +73,7 @@ struct PlannerView: View {
         .quietEntrance()
         .respectsReducedMotion()
         .toolbar {
-            ToolbarItem {
-                ActionButton(title: "하루 시작", systemImage: "sunrise", action: showDayStart)
-                    .help("오늘의 캘린더 일정과 지난 할 일 가져오기")
-                    .disabled(store.storageFailed)
-            }
-            ToolbarItem {
-                ActionButton(title: "고정 할 일 관리", systemImage: "pin", action: showFixedTasks)
-                    .help("반복할 요일과 시간 관리")
-            }
+            planningControls
             if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
             ToolbarItem {
                 Button("이전 날", systemImage: "chevron.left") { store.stepDay(-1) }
@@ -161,15 +153,13 @@ struct PlannerView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingDayStart, onDismiss: focusNewTask) {
-            DayStartView(store: store, day: store.selectedDate, automatic: $automaticDayStart)
-                .onAppear { lastDayStart = DayPlan.dayKey(store.selectedDate) }
-                .id(DayPlan.dayKey(store.selectedDate))
+        .sheet(isPresented: $showingCalendarImport, onDismiss: focusNewTask) {
+            CalendarImportView(store: store, automatic: $automaticDayStart)
         }
         .sheet(isPresented: $showingFixedTasks, onDismiss: focusNewTask) { FixedTasksView(store: store) }
         .sheet(isPresented: $showingCategories, onDismiss: focusNewTask) { CategoriesView(store: store) }
         .alert("계획을 확인해 주세요", isPresented: Binding(
-            get: { !showingDayStart && !showingFixedTasks && !showingCategories && store.message != nil },
+            get: { !showingCalendarImport && !showingFixedTasks && !showingCategories && store.message != nil },
             set: { if !$0 { store.message = nil } }
         )) {
             if store.storageFailed {
@@ -180,6 +170,19 @@ struct PlannerView: View {
             }
             Button("확인", role: .cancel) { store.message = nil }
         } message: { Text(store.message ?? "") }
+    }
+
+    @ToolbarContentBuilder
+    private var planningControls: some ToolbarContent {
+        ToolbarItem {
+            ActionButton(title: "캘린더 일정 가져오기", systemImage: "calendar.badge.plus", action: showCalendarImport)
+                .help("날짜를 선택해 캘린더 일정 가져오기")
+                .disabled(store.storageFailed)
+        }
+        ToolbarItem {
+            ActionButton(title: "고정 할 일 관리", systemImage: "pin", action: showFixedTasks)
+                .help("반복할 요일과 시간 관리")
+        }
     }
 
     private var header: some View {
@@ -475,7 +478,7 @@ struct PlannerView: View {
         case .today: goToToday()
         case .previousDay: store.stepDay(-1)
         case .nextDay: store.stepDay(1)
-        case .startDay: showDayStart()
+        case .importCalendar: showCalendarImport()
         case .manageFixedTasks: showFixedTasks()
         case .manageCategories: showCategories()
         }
@@ -489,16 +492,16 @@ struct PlannerView: View {
     private func startDayIfNeeded() {
         guard automaticDayStart, Calendar.current.isDateInToday(store.selectedDate),
               lastDayStart != DayPlan.dayKey(.now), !showingCalendar, drag.session == nil else { return }
-        showDayStart()
+        showCalendarImport()
     }
 
-    private func showDayStart() {
+    private func showCalendarImport() {
         guard !isBusy, !store.storageFailed else { return }
         newTaskFocused = false
         showingCalendar = false
         drag.reset()
-        if !Calendar.current.isDateInToday(store.selectedDate) { goToToday() }
-        showingDayStart = true
+        if Calendar.current.isDateInToday(store.selectedDate) { lastDayStart = DayPlan.dayKey(store.selectedDate) }
+        showingCalendarImport = true
     }
 
     private func showFixedTasks() {

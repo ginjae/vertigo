@@ -270,31 +270,50 @@ final class PlannerStore: ObservableObject {
 
     @discardableResult
     func carryOverToToday() -> Bool {
-        importToday(events: [], carryOverIDs: Set(carryOverTasks.map(\.id)))
+        importCalendarEvents([], on: .now, carryOverIDs: Set(carryOverTasks.map(\.id)))
     }
 
-    func calendarImports(_ events: [CalendarEvent], selected: Set<String>) -> [CalendarImport] {
+    /// Include recurring tasks even for an unopened date, without saving days browsed in the sheet.
+    private func planForImport(on key: String) -> PlannerData {
+        var next = data
+        reconcileFixedTasks(in: &next, for: [key])
+        return next
+    }
+
+    func calendarImports(_ events: [CalendarEvent], on date: Date, selected: Set<String>) -> [CalendarImport] {
+        let key = DayPlan.dayKey(date)
+        let existing = planForImport(on: key).days[key] ?? []
+        return previewImports(events.filter { $0.dayKey == key }, selected: selected, existing: existing)
+    }
+
+    private func previewImports(_ events: [CalendarEvent], selected: Set<String>, existing: [DayTask]) -> [CalendarImport] {
         guard !events.isEmpty else { return [] }
-        let today = DayPlan.dayKey(.now)
         // A local task retains its source even after it is edited or postponed.
         let imported = Set(data.days.values.joined().compactMap(\.calendarEventID))
-        return CalendarImport.preview(events.filter { $0.dayKey == today }, selected: selected,
-                                      existing: data.days[today] ?? [], imported: imported, kind: category(for: .work).id)
+        return CalendarImport.preview(events, selected: selected, existing: existing,
+                                      imported: imported, kind: category(for: .work).id)
     }
 
     /// Save both sections together so a failed write or a single undo restores every source day.
     @discardableResult
-    func importToday(events: [CalendarEvent], carryOverIDs: Set<UUID>) -> Bool {
-        let today = DayPlan.dayKey(.now)
-        guard events.allSatisfy({ $0.dayKey == today }) else {
-            message = "날짜가 바뀌었습니다. 오늘 일정을 다시 확인해 주세요."
+    func importCalendarEvents(_ events: [CalendarEvent], on date: Date, carryOverIDs: Set<UUID> = []) -> Bool {
+        let day = Calendar.current.startOfDay(for: date)
+        let key = DayPlan.dayKey(day)
+        guard events.allSatisfy({ $0.dayKey == key }) else {
+            message = "선택한 날짜와 일정의 날짜가 다릅니다. 일정을 다시 확인해 주세요."
             return false
         }
-        var next = data
-        var tasks = next.days[today] ?? []
-        let additions = calendarImports(events, selected: Set(events.map(\.id))).compactMap(\.task)
+        guard carryOverIDs.isEmpty || Calendar.current.isDateInToday(day) else {
+            message = "지난 할 일은 오늘로만 옮길 수 있습니다."
+            return false
+        }
+        var next = planForImport(on: key)
+        var tasks = next.days[key] ?? []
+        let originalCount = tasks.count
+        let additions = previewImports(events, selected: Set(events.map(\.id)), existing: tasks).compactMap(\.task)
         tasks += additions
-        for source in carryOverSources {
+        let sources = carryOverIDs.isEmpty ? [] : carryOverSources
+        for source in sources {
             let moved = source.tasks.filter { carryOverIDs.contains($0.id) }
             guard !moved.isEmpty else { continue }
             let ids = Set(moved.map(\.id))
@@ -305,9 +324,12 @@ final class PlannerStore: ObservableObject {
                 return unplaced
             }
         }
-        guard tasks.count > (data.days[today]?.count ?? 0) else { return false }
-        next.days[today] = tasks
-        return persist(next, undo: additions.isEmpty ? "지난 할 일 가져오기" : "오늘 일정 가져오기")
+        guard tasks.count > originalCount else { return false }
+        next.days[key] = tasks
+        let action = additions.isEmpty ? "지난 할 일 가져오기" : "캘린더 일정 가져오기"
+        guard persist(next, undo: action, on: day) else { return false }
+        if !Calendar.current.isDate(selectedDate, inSameDayAs: day) { selectedDate = day }
+        return true
     }
 
     private func commit(_ tasks: [DayTask], undo action: String) -> Bool {
@@ -358,7 +380,7 @@ final class PlannerStore: ObservableObject {
     }
 
     /// Changes made by the user name their undo action. Automatic upkeep passes none and stays out of the history.
-    private func persist(_ next: PlannerData, undo action: String? = nil) -> Bool {
+    private func persist(_ next: PlannerData, undo action: String? = nil, on date: Date? = nil) -> Bool {
         guard storageAvailable else {
             message = "저장이 중단된 상태입니다. 계획 파일을 확인한 뒤 앱을 다시 열어 주세요."
             return false
@@ -367,7 +389,7 @@ final class PlannerStore: ObservableObject {
             try repository.save(next)
             let previous = data
             data = next
-            if let action, previous != next { registerUndo(restoring: previous, on: selectedDate, action: action) }
+            if let action, previous != next { registerUndo(restoring: previous, on: date ?? selectedDate, action: action) }
             return true
         } catch {
             message = "변경 사항을 저장하지 못했습니다.\n\(error.localizedDescription)"

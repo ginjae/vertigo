@@ -1,12 +1,13 @@
 import SwiftUI
 
-struct DayStartView: View {
+struct CalendarImportView: View {
     @ObservedObject var store: PlannerStore
-    let day: Date
     @Binding var automatic: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("dayStartCalendarID") private var calendarID = ""
+    @State private var day: Date
+    @State private var showingDatePicker = false
     @State private var feed: CalendarFeed?
     @State private var request = Request()
     @State private var selectedEvents = Set<String>()
@@ -19,19 +20,30 @@ struct DayStartView: View {
         var keepSelection = false
     }
 
+    init(store: PlannerStore, automatic: Binding<Bool>) {
+        self.store = store
+        _automatic = automatic
+        _day = State(initialValue: Calendar.current.startOfDay(for: store.selectedDate))
+    }
+
+    // The sheet may stay open over midnight. Hidden tasks must never move with an import.
+    private var carryOverIDs: Set<UUID> {
+        Calendar.current.isDateInToday(day) ? selectedTasks : []
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("하루 시작").font(.system(size: 24, weight: .semibold))
-                Text(day.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).month(.wide).day().weekday(.wide)))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text("캘린더 일정 가져오기").font(.system(size: 22, weight: .semibold))
+                Spacer()
+                dateControls
             }
             .padding(.horizontal, ControlLayout.sheetInset).padding(.vertical, 20)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     calendarSection
-                    carryOverSection
+                    if Calendar.current.isDateInToday(day) { carryOverSection }
                 }
                 .padding(.horizontal, ControlLayout.sheetInset).padding(.bottom, 20)
             }
@@ -43,8 +55,8 @@ struct DayStartView: View {
             HStack(spacing: 12) {
                 Toggle("하루에 한 번 자동으로 열기", isOn: $automatic).toggleStyle(.checkbox)
                 Spacer()
-                ActionButton(title: "건너뛰기") { dismiss() }.keyboardShortcut(.cancelAction)
-                let count = selectedTasks.count + selectedEvents.count
+                ActionButton(title: "닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+                let count = carryOverIDs.count + selectedEvents.count
                 ActionButton(title: count == 0 ? "가져오기" : "\(count)개 가져오기", action: save)
                     .keyboardShortcut(.defaultAction).disabled(count == 0)
             }
@@ -54,14 +66,59 @@ struct DayStartView: View {
         .controlSize(.regular)
         .background(Color(nsColor: .windowBackgroundColor))
         .respectsReducedMotion()
-        .onChange(of: calendarID) { request = Request() }
+        .onChange(of: calendarID) { reloadEvents() }
         .task(id: request) { await load(request) }
+    }
+
+    private var dateControls: some View {
+        HStack(spacing: 6) {
+            IconActionButton(title: "이전 날", systemImage: "chevron.left") { stepDay(-1) }
+            Button { showingDatePicker.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).year().month(.wide).day().weekday(.wide)))
+                        .monospacedDigit()
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .frame(width: 180)
+            }
+            .help("가져올 날짜 선택")
+            .accessibilityLabel("가져올 날짜 선택")
+            .accessibilityValue(day.formatted(date: .complete, time: .omitted))
+            .popover(isPresented: $showingDatePicker, arrowEdge: .bottom) {
+                CalendarPicker(selection: Binding(get: { day }, set: selectDay))
+                    .fixedSize().padding(12)
+            }
+            IconActionButton(title: "다음 날", systemImage: "chevron.right") { stepDay(1) }
+            ActionButton(title: "오늘", labelInset: 2) { selectDay(.now) }
+                .disabled(Calendar.current.isDateInToday(day))
+        }
+        .fixedSize()
+    }
+
+    private func stepDay(_ offset: Int) {
+        if let date = Calendar.current.date(byAdding: .day, value: offset, to: day) { selectDay(date) }
+    }
+
+    private func selectDay(_ date: Date) {
+        showingDatePicker = false
+        let next = Calendar.current.startOfDay(for: date)
+        guard next != day else { return }
+        day = next
+        selectedTasks.removeAll()
+        reloadEvents()
+    }
+
+    private func reloadEvents() {
+        feed = nil
+        selectedEvents.removeAll()
+        errorText = nil
+        request = Request()
     }
 
     private var calendarSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Label("캘린더 일정", systemImage: "calendar").font(.headline)
+                Label("일정 선택", systemImage: "calendar").font(.headline)
                 Spacer()
                 if case .ready(let calendars, _) = feed, !calendars.isEmpty {
                     Picker("캘린더", selection: $calendarID) {
@@ -86,7 +143,7 @@ struct DayStartView: View {
             case .needsPermission:
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Mac 캘린더에 Google 계정을 추가하면 오늘 일정을 볼 수 있어요.")
+                        Text("Mac 캘린더에 Google 계정을 추가하면 일정을 볼 수 있어요.")
                         Text("일정을 읽으려면 전체 접근이 필요해요. 원본은 변경하지 않아요.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
@@ -100,9 +157,9 @@ struct DayStartView: View {
                 if !calendarID.isEmpty && !calendars.contains(where: { $0.id == calendarID }) {
                     hint("선택한 캘린더를 찾을 수 없어요. 다른 캘린더를 선택해 주세요.")
                 } else if events.isEmpty {
-                    hint("오늘 일정이 없어요. Google 일정이 안 보이면 Mac 캘린더의 계정 설정을 확인하세요.")
+                    hint("이날은 일정이 없어요. Google 일정이 안 보이면 Mac 캘린더의 계정 설정을 확인하세요.")
                 } else {
-                    let rows = store.calendarImports(events, selected: selectedEvents)
+                    let rows = store.calendarImports(events, on: day, selected: selectedEvents)
                     HStack {
                         Text("선택한 일정만 복사해요. 종일 일정이나 시간이 겹치는 일정은 ‘배치할 일’로 가져와요.")
                             .font(.callout).foregroundStyle(.secondary)
@@ -208,9 +265,9 @@ struct DayStartView: View {
         selectedEvents = []
         feed = nil
         let result = await CalendarFeed.read(day: day, calendarID: calendarID, requestAccess: request.askForAccess)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, request == self.request else { return }
         if case .ready(_, let events) = result {
-            let rows = store.calendarImports(events, selected: Set(events.map(\.id)))
+            let rows = store.calendarImports(events, on: day, selected: Set(events.map(\.id)))
             selectedEvents = Set(rows.compactMap { row in
                 guard let task = row.task else { return nil }
                 return (preserve ? previous.contains(row.id) : task.startMinute != nil) ? row.id : nil
@@ -220,15 +277,11 @@ struct DayStartView: View {
     }
 
     private func save() {
-        guard Calendar.current.isDateInToday(day) else {
-            store.tick(.now)
-            return
-        }
         var events: [CalendarEvent] = []
         if case .ready(_, let available) = feed {
             events = available.filter { selectedEvents.contains($0.id) }
         }
-        if store.importToday(events: events, carryOverIDs: selectedTasks) {
+        if store.importCalendarEvents(events, on: day, carryOverIDs: carryOverIDs) {
             dismiss()
         } else {
             errorText = store.message ?? "가져올 항목을 다시 확인해 주세요."

@@ -16,14 +16,90 @@ struct CalendarImportTests {
     }
 
     private func meeting(_ title: String, _ start: Int, _ end: Int, allDay: Bool = false,
-                         occurrence: Date? = nil) -> CalendarEvent {
+                         occurrence: Date? = nil, on interval: DateInterval? = nil) -> CalendarEvent {
+        let day = interval ?? today
         func time(_ minutes: Int) -> Date {
-            if minutes < 0 { return today.start.addingTimeInterval(Double(minutes * 60)) }
-            if minutes >= 1440 { return today.end.addingTimeInterval(Double((minutes - 1440) * 60)) }
-            return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: today.start)!
+            if minutes < 0 { return day.start.addingTimeInterval(Double(minutes * 60)) }
+            if minutes >= 1440 { return day.end.addingTimeInterval(Double((minutes - 1440) * 60)) }
+            return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day.start)!
         }
         return CalendarEvent(identifier: title, occurrence: occurrence, title: title, calendarName: "연구실",
-                             startDate: time(start), endDate: time(end), allDay: allDay, day: today)!
+                             startDate: time(start), endDate: time(end), allDay: allDay, day: day)!
+    }
+
+    @Test func previewOfAnUnopenedDateReservesFixedTasksWithoutChangingThePlan() throws {
+        try withStore { store, repository in
+            let tomorrow = try #require(calendar.dateInterval(of: .day, for: today.end))
+            let weekday = try #require(DayPlan.weekday(for: DayPlan.dayKey(tomorrow.start)))
+            let lesson = FixedTask(title: "내일 수업", duration: 60, startMinute: 600, weekdays: [weekday])
+            #expect(store.upsertFixedTask(lesson))
+            #expect(store.upsert(DayTask(title: "오늘만", startMinute: 540)))
+            let original = store.data
+            let events = [meeting("면담", 540, 570, on: tomorrow), meeting("회의", 615, 645, on: tomorrow)]
+            let preview = store.calendarImports(events, on: tomorrow.start, selected: Set(events.map(\.id)))
+            #expect(preview.map(\.task?.startMinute) == [540, nil])
+            #expect(preview.last?.note?.contains(lesson.title) == true)
+            #expect(store.selectedDate == today.start)
+            #expect(store.data == original)
+            #expect(try repository.load() == original)
+
+            let noon = tomorrow.start.addingTimeInterval(43200)
+            #expect(store.importCalendarEvents(events, on: noon))
+            #expect(store.selectedDate == tomorrow.start)
+            #expect(store.scheduled.map(\.title) == ["면담", "내일 수업"])
+            #expect(store.unscheduled.map(\.title) == ["회의"])
+            #expect(store.data.days[DayPlan.dayKey(today.start)] == original.days[DayPlan.dayKey(today.start)])
+            #expect(try repository.load() == store.data)
+        }
+    }
+
+    @Test func pastDateImportChecksThatDaysPlanAndUndoReturnsThere() throws {
+        try withStore { store, repository in
+            let yesterday = try #require(calendar.dateInterval(of: .day, for: today.start.addingTimeInterval(-1)))
+            let existing = DayTask(title: "기존 약속", startMinute: 600)
+            store.selectedDate = yesterday.start
+            #expect(store.upsert(existing))
+            store.selectedDate = today.start
+            let before = store.data
+            let undo = UndoManager()
+            undo.groupsByEvent = false
+            store.undoManager = undo
+            let event = meeting("회의", 600, 660, on: yesterday)
+            #expect(store.calendarImports([event], on: yesterday.start, selected: [event.id]).first?.note?.contains(existing.title) == true)
+            #expect(store.importCalendarEvents([event], on: yesterday.start))
+            #expect(store.selectedDate == yesterday.start)
+            #expect(store.scheduled == [existing])
+            #expect(store.unscheduled.first?.calendarEventID == event.id)
+            let after = store.data
+            #expect(!store.importCalendarEvents([event], on: yesterday.start))
+            store.stepDay(1)
+            undo.undo()
+            #expect(store.selectedDate == yesterday.start)
+            #expect(store.data == before)
+            undo.redo()
+            #expect(store.data == after)
+            #expect(try repository.load() == after)
+        }
+    }
+
+    @Test func changingDateRejectsStaleEventsAndCarryOverWithoutMovingAnything() throws {
+        try withStore { store, repository in
+            let yesterday = DayTask(title: "어제 할 일")
+            store.stepDay(-1)
+            #expect(store.upsert(yesterday))
+            store.stepDay(1)
+            let tomorrow = try #require(calendar.dateInterval(of: .day, for: today.end))
+            let oldEvent = meeting("회의", 540, 570)
+            let newEvent = meeting("회의", 540, 570, on: tomorrow)
+            let before = store.data
+            let events = [oldEvent, newEvent]
+            #expect(store.calendarImports(events, on: tomorrow.start, selected: []).map(\.id) == [newEvent.id])
+            #expect(!store.importCalendarEvents(events, on: tomorrow.start))
+            #expect(!store.importCalendarEvents([newEvent], on: tomorrow.start, carryOverIDs: [yesterday.id]))
+            #expect(store.selectedDate == today.start)
+            #expect(store.data == before)
+            #expect(try repository.load() == before)
+        }
     }
 
     @Test func calendarAndSelectedCarryOverCommitAndUndoTogether() throws {
@@ -40,7 +116,7 @@ struct CalendarImportTests {
             store.undoManager = undo
             let event = meeting("회의", 600, 645)
             let deadline = meeting("논문 제출", 0, 1440, allDay: true)
-            #expect(store.importToday(events: [deadline, event], carryOverIDs: [left.id, done.id]))
+            #expect(store.importCalendarEvents([deadline, event], on: today.start, carryOverIDs: [left.id, done.id]))
             #expect(store.data.days[yesterdayKey] == [keep, done])
             #expect(store.scheduled.map(\.timeLabel) == ["10:00–10:45"])
             #expect(store.scheduled.first?.kind == .work)
@@ -65,13 +141,13 @@ struct CalendarImportTests {
             let second = meeting("둘째 회의", 570, 600)
             let clash = meeting("미팅", 645, 675)
             let events = [clash, second, first]
-            let all = store.calendarImports(events, selected: Set(events.map(\.id)))
+            let all = store.calendarImports(events, on: today.start, selected: Set(events.map(\.id)))
             #expect(all.map(\.task?.startMinute) == [540, nil, nil])
             #expect(all[1].note?.contains("첫 회의") == true)
             #expect(all[2].note?.contains("수업") == true)
-            let some = store.calendarImports(events, selected: [second.id, clash.id])
+            let some = store.calendarImports(events, on: today.start, selected: [second.id, clash.id])
             #expect(some[1].task?.startMinute == 570)
-            #expect(store.importToday(events: [clash, second], carryOverIDs: []))
+            #expect(store.importCalendarEvents([clash, second], on: today.start))
             #expect(store.scheduled.map(\.title) == ["둘째 회의", "수업"])
             #expect(store.unscheduled.map(\.title) == ["미팅"])
             for task in store.tasks { try DayPlan.validate(task, among: store.tasks) }
@@ -85,10 +161,10 @@ struct CalendarImportTests {
             let late = meeting("심야", 1438, 1470)
             let long = meeting("장시간 일정", 300, 1200)
             let events = [early, short, late, long]
-            let rows = store.calendarImports(events, selected: Set(events.map(\.id)))
+            let rows = store.calendarImports(events, on: today.start, selected: Set(events.map(\.id)))
             #expect(rows.map(\.event.timeLabel) == ["00:00–00:07", "05:00–20:00", "10:07–10:12", "23:58–24:00"])
             #expect(rows.first?.note?.contains("00:00–00:15") == true)
-            #expect(store.importToday(events: events, carryOverIDs: []))
+            #expect(store.importCalendarEvents(events, on: today.start))
             #expect(store.scheduled.map(\.timeLabel) == ["00:00–00:15", "10:00–10:15", "23:45–24:00"])
             #expect(store.scheduled[1].title == "제목 없는 일정")
             #expect(store.unscheduled.first?.duration == 720)
@@ -103,7 +179,7 @@ struct CalendarImportTests {
             let changed = meeting("반복", 780, 810, occurrence: today.start)
             #expect(first.id != second.id)
             #expect(first.id == changed.id)
-            #expect(store.importToday(events: [first, first, second], carryOverIDs: []))
+            #expect(store.importCalendarEvents([first, first, second], on: today.start))
             #expect(store.tasks.count == 2)
             var edited = try #require(store.scheduled.first)
             edited.title = "내가 정한 이름"
@@ -112,18 +188,18 @@ struct CalendarImportTests {
             #expect(store.unscheduled.first?.calendarEventID == nil)
             #expect(store.move(edited.id, byDays: 1))
             let reopened = PlannerStore(repository: repository)
-            let preview = reopened.calendarImports([changed, second], selected: [])
+            let preview = reopened.calendarImports([changed, second], on: today.start, selected: [])
             #expect(preview.count == 2)
             #expect(preview.allSatisfy { $0.task == nil })
-            #expect(!reopened.importToday(events: [changed, second], carryOverIDs: []))
+            #expect(!reopened.importCalendarEvents([changed, second], on: today.start))
             #expect(reopened.data == store.data)
             let remaining = try #require(reopened.scheduled.first)
             #expect(reopened.remove(remaining))
-            #expect(reopened.importToday(events: [second], carryOverIDs: []))
+            #expect(reopened.importCalendarEvents([second], on: today.start))
         }
     }
 
-    @Test func onlyEventsIntersectingTodayCanBeImported() throws {
+    @Test func onlyEventsIntersectingTheRequestedDayCanBeImported() throws {
         try withStore { store, _ in
             let yesterday = calendar.dateInterval(of: .day, for: today.start.addingTimeInterval(-1))!
             func event(_ start: Date, _ end: Date, day: DateInterval) -> CalendarEvent? {
@@ -134,7 +210,7 @@ struct CalendarImportTests {
             #expect(event(today.end, today.end.addingTimeInterval(60), day: today) == nil)
             #expect(event(today.start, today.start, day: today) == nil)
             let stale = try #require(event(yesterday.start, today.start, day: yesterday))
-            #expect(!store.importToday(events: [stale], carryOverIDs: []))
+            #expect(!store.importCalendarEvents([stale], on: today.start))
             #expect(store.tasks.isEmpty)
             #expect(store.message != nil)
         }
@@ -144,7 +220,7 @@ struct CalendarImportTests {
         try withStore { store, _ in
             #expect(store.removeCategory(.work, replacingWith: .focus))
             let event = meeting("회의", 600, 630)
-            #expect(store.importToday(events: [event], carryOverIDs: []))
+            #expect(store.importCalendarEvents([event], on: today.start))
             let imported = try #require(store.tasks.first)
             #expect(imported.kind == store.defaultCategory.id)
             #expect(store.upsertFixedTask(FixedTask(title: "회의", kind: imported.kind, startMinute: 600)))
@@ -164,7 +240,11 @@ struct CalendarImportTests {
             try FileManager.default.removeItem(at: repository.url)
             try FileManager.default.createDirectory(at: repository.url, withIntermediateDirectories: true)
             let event = meeting("회의", 600, 630)
-            #expect(!store.importToday(events: [event], carryOverIDs: [task.id]))
+            #expect(!store.importCalendarEvents([event], on: today.start, carryOverIDs: [task.id]))
+            let tomorrow = try #require(calendar.dateInterval(of: .day, for: today.end))
+            let future = meeting("발표", 660, 690, on: tomorrow)
+            #expect(!store.importCalendarEvents([future], on: tomorrow.start))
+            #expect(store.selectedDate == today.start)
             #expect(store.data == before)
             #expect(store.message != nil)
             #expect(!undo.canUndo)

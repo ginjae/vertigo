@@ -19,7 +19,7 @@ struct VertigoApp: App {
 }
 
 enum PlannerAction {
-    case newTask, today, previousDay, nextDay, startDay, manageFixedTasks, manageCategories
+    case newTask, today, previousDay, nextDay, importCalendar, manageFixedTasks, manageCategories
 }
 
 /// Carries menu commands to the planner window, which ignores them while a sheet is open.
@@ -49,7 +49,7 @@ struct PlannerCommands: Commands {
             Button("이전 날") { actions.requests.send(.previousDay) }.keyboardShortcut("[")
             Button("다음 날") { actions.requests.send(.nextDay) }.keyboardShortcut("]")
             Divider()
-            Button("하루 시작…") { actions.requests.send(.startDay) }
+            Button("캘린더 일정 가져오기…") { actions.requests.send(.importCalendar) }
             Button("고정 할 일 관리…") { actions.requests.send(.manageFixedTasks) }
             Button("분류 관리…") { actions.requests.send(.manageCategories) }
         }

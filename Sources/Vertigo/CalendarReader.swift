@@ -33,7 +33,7 @@ enum CalendarFeed: Sendable {
 
         let calendar = Calendar.current
         guard let interval = calendar.dateInterval(of: .day, for: day) else {
-            return .unavailable("오늘의 날짜를 확인하지 못했습니다.")
+            return .unavailable("선택한 날짜를 확인하지 못했습니다.")
         }
         let calendars = store.calendars(for: .event)
         let choices = calendars.map {
