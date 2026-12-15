@@ -85,7 +85,7 @@ struct CalendarImportView: View {
             .accessibilityLabel("가져올 날짜 선택")
             .accessibilityValue(day.formatted(date: .complete, time: .omitted))
             .popover(isPresented: $showingDatePicker, arrowEdge: .bottom) {
-                CalendarPicker(selection: Binding(get: { day }, set: selectDay))
+                CalendarPicker(selection: Binding(get: { day }, set: { selectDay($0) }))
                     .fixedSize().padding(12)
             }
             IconActionButton(title: "다음 날", systemImage: "chevron.right", circular: true) { stepDay(1) }
