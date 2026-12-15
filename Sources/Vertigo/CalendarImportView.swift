@@ -72,7 +72,7 @@ struct CalendarImportView: View {
 
     private var dateControls: some View {
         HStack(spacing: 6) {
-            IconActionButton(title: "이전 날", systemImage: "chevron.left", verticalInset: 0) { stepDay(-1) }
+            IconActionButton(title: "이전 날", systemImage: "chevron.left", circular: true) { stepDay(-1) }
             Button { showingDatePicker.toggle() } label: {
                 HStack(spacing: 6) {
                     Text(day.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).year().month(.wide).day().weekday(.wide)))
@@ -88,7 +88,7 @@ struct CalendarImportView: View {
                 CalendarPicker(selection: Binding(get: { day }, set: selectDay))
                     .fixedSize().padding(12)
             }
-            IconActionButton(title: "다음 날", systemImage: "chevron.right", verticalInset: 0) { stepDay(1) }
+            IconActionButton(title: "다음 날", systemImage: "chevron.right", circular: true) { stepDay(1) }
             ActionButton(title: "오늘", labelInset: 2) { selectDay(.now) }
                 .disabled(Calendar.current.isDateInToday(day))
         }
