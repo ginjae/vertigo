@@ -129,11 +129,15 @@ struct ActionButton: View {
 struct IconActionButton: View {
     let title: String
     let systemImage: String
+    var verticalInset: CGFloat = 2
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage).frame(width: 16, height: 16).padding(2)
+            Image(systemName: systemImage)
+                .frame(width: 16, height: 16)
+                .padding(.horizontal, 2)
+                .padding(.vertical, verticalInset)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
