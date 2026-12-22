@@ -90,6 +90,7 @@ final class PlannerStore: ObservableObject {
         }
         var next = data
         next.categories.removeAll { $0.id == kind }
+        next.calendarKinds = next.calendarKinds.mapValues { $0 == kind ? replacement : $0 }
         for key in Array(next.days.keys) {
             next.days[key] = next.days[key]?.map { task in
                 var updated = task
@@ -290,13 +291,19 @@ final class PlannerStore: ObservableObject {
         guard !events.isEmpty else { return [] }
         // A local task retains its source even after it is edited or postponed.
         let imported = Set(data.days.values.joined().compactMap(\.calendarEventID))
-        return CalendarImport.preview(events, selected: selected, existing: existing,
-                                      imported: imported, kind: category(for: .work).id)
+        let fallback = category(for: .work).id
+        return CalendarImport.preview(events, selected: selected, existing: existing, imported: imported) { title in
+            guard let kind = data.calendarKinds[title], categories.contains(where: { $0.id == kind }) else {
+                return fallback
+            }
+            return kind
+        }
     }
 
     /// Save both sections together so a failed write or a single undo restores every source day.
     @discardableResult
-    func importCalendarEvents(_ events: [CalendarEvent], on date: Date, carryOverIDs: Set<UUID> = []) -> Bool {
+    func importCalendarEvents(_ events: [CalendarEvent], on date: Date, carryOverIDs: Set<UUID> = [],
+                              categoryChoices: [String: TaskKind] = [:]) -> Bool {
         let day = Calendar.current.startOfDay(for: date)
         let key = DayPlan.dayKey(day)
         guard events.allSatisfy({ $0.dayKey == key }) else {
@@ -310,7 +317,17 @@ final class PlannerStore: ObservableObject {
         var next = planForImport(on: key)
         var tasks = next.days[key] ?? []
         let originalCount = tasks.count
-        let additions = previewImports(events, selected: Set(events.map(\.id)), existing: tasks).compactMap(\.task)
+        var additions = previewImports(events, selected: Set(events.map(\.id)), existing: tasks).compactMap(\.task)
+        for index in additions.indices {
+            let title = additions[index].title
+            guard let kind = categoryChoices[title] else { continue }
+            guard categories.contains(where: { $0.id == kind }) else {
+                message = CategoryError.missingCategory.localizedDescription
+                return false
+            }
+            additions[index].kind = kind
+            next.calendarKinds[title] = kind
+        }
         tasks += additions
         let sources = carryOverIDs.isEmpty ? [] : carryOverSources
         for source in sources {

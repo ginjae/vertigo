@@ -46,7 +46,7 @@ struct CalendarImport: Identifiable {
 
     /// Preview and commit reserve slots in the same order. Unchecked events never take a slot.
     static func preview(_ events: [CalendarEvent], selected: Set<String>, existing: [DayTask],
-                        imported: Set<String>, kind: TaskKind) -> [CalendarImport] {
+                        imported: Set<String>, kind: (String) -> TaskKind) -> [CalendarImport] {
         var reserved = existing
         var seen = Set<String>()
         let ordered = events.sorted {
@@ -57,7 +57,7 @@ struct CalendarImport: Identifiable {
             guard !imported.contains(event.id) else {
                 return CalendarImport(event: event, task: nil, note: "이미 가져옴")
             }
-            var task = DayTask(title: event.title, kind: kind, calendarEventID: event.id)
+            var task = DayTask(title: event.title, kind: kind(event.title), calendarEventID: event.id)
             guard let start = event.start, let end = event.end else {
                 return CalendarImport(event: event, task: task, note: "배치할 일 · 30분")
             }

@@ -27,6 +27,27 @@ struct CalendarImportTests {
                              startDate: time(start), endDate: time(end), allDay: allDay, day: day)!
     }
 
+    @Test func categoriesFollowImportedTitlesAcrossDaysAndReloads() throws {
+        try withStore { store, repository in
+            let first = meeting(" 산책 ", 540, 570)
+            let second = meeting("산책", 660, 690)
+            #expect(store.importCalendarEvents([first, second], on: today.start,
+                                               categoryChoices: ["산책": .life, "산책 모임": .focus]))
+            #expect(store.scheduled.map(\.kind) == [.life, .life])
+
+            let reopened = PlannerStore(repository: repository, defaultMeals: [])
+            let tomorrow = try #require(calendar.dateInterval(of: .day, for: today.end))
+            let walk = meeting("산책", 540, 570, on: tomorrow)
+            let group = meeting("산책 모임", 600, 630, on: tomorrow)
+            let rows = reopened.calendarImports([walk, group], on: tomorrow.start, selected: [])
+            #expect(rows.map(\.task?.kind) == [.life, .work])
+            #expect(reopened.importCalendarEvents([walk], on: tomorrow.start))
+            #expect(reopened.scheduled.first?.kind == .life)
+            #expect(reopened.removeCategory(.life, replacingWith: .focus))
+            #expect(try repository.load().calendarKinds == ["산책": .focus])
+        }
+    }
+
     @Test func previewOfAnUnopenedDateReservesFixedTasksWithoutChangingThePlan() throws {
         try withStore { store, repository in
             let tomorrow = try #require(calendar.dateInterval(of: .day, for: today.end))

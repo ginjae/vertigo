@@ -11,6 +11,7 @@ struct CalendarImportView: View {
     @State private var feed: CalendarFeed?
     @State private var request = Request()
     @State private var selectedEvents = Set<String>()
+    @State private var categoryChoices: [String: TaskKind] = [:]
     @State private var selectedTasks = Set<UUID>()
     @State private var errorText: String?
 
@@ -166,6 +167,8 @@ struct CalendarImportView: View {
                         Spacer()
                         selectAll(rows.filter { $0.task != nil }.map(\.id), selection: $selectedEvents)
                     }
+                    Text("가져올 때 분류를 저장해요. 다음에도 같은 제목의 일정에 적용돼요.")
+                        .font(.callout).foregroundStyle(.secondary)
                     EditorFieldGroup {
                         ForEach(rows) { row in
                             if row.id != rows.first?.id { EditorFieldDivider() }
@@ -178,25 +181,35 @@ struct CalendarImportView: View {
     }
 
     private func eventRow(_ row: CalendarImport) -> some View {
-        Toggle(isOn: includes(row.id, in: $selectedEvents)) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(row.event.timeLabel).monospacedDigit().frame(width: 92, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.event.title).fontWeight(.medium).lineLimit(1)
-                    Text(row.event.calendarName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        let title = row.event.title
+        return HStack(spacing: 12) {
+            Toggle(isOn: includes(row.id, in: $selectedEvents)) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(row.event.timeLabel).monospacedDigit().frame(width: 92, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).fontWeight(.medium).lineLimit(1).help(title)
+                        Text(row.event.calendarName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let note = row.note {
+                            let warning = row.task != nil && row.event.start != nil && row.task?.startMinute == nil
+                            let warningColor = colorScheme == .dark ? Color.orange : Color.brown
+                            Text(note).font(.callout).foregroundStyle(warning ? warningColor : Color.secondary)
+                                .lineLimit(1).truncationMode(.middle).help(note)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                .help(row.event.title)
-                Spacer(minLength: 0)
-                if let note = row.note {
-                    let warning = row.task != nil && row.event.start != nil && row.task?.startMinute == nil
-                    let warningColor = colorScheme == .dark ? Color.orange : Color.brown
-                    Text(note).font(.callout).foregroundStyle(warning ? warningColor : Color.secondary)
-                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 218, alignment: .trailing).help(note)
-                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .toggleStyle(.checkbox).disabled(row.task == nil)
+            if let task = row.task {
+                TaskKindPicker(selection: Binding(
+                    get: { categoryChoices[title] ?? task.kind },
+                    set: { categoryChoices[title] = $0 }
+                ), categories: store.categories)
+                .labelsHidden().frame(width: 116)
+                .accessibilityLabel("\(title) 분류")
+            }
         }
-        .toggleStyle(.checkbox).disabled(row.task == nil)
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
@@ -281,7 +294,7 @@ struct CalendarImportView: View {
         if case .ready(_, let available) = feed {
             events = available.filter { selectedEvents.contains($0.id) }
         }
-        if store.importCalendarEvents(events, on: day, carryOverIDs: carryOverIDs) {
+        if store.importCalendarEvents(events, on: day, carryOverIDs: carryOverIDs, categoryChoices: categoryChoices) {
             dismiss()
         } else {
             errorText = store.message ?? "가져올 항목을 다시 확인해 주세요."

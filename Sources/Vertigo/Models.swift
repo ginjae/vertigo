@@ -118,9 +118,10 @@ struct PlannerData: Codable, Equatable {
     var mealDefaultDays: Set<String> = []
     var fixedTasks: [FixedTask]?
     var fixedTaskDays: [String: Set<UUID>] = [:]
+    var calendarKinds: [String: TaskKind] = [:]
     var categories = TaskCategory.defaults
 
-    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays, fixedTasks, fixedTaskDays, categories }
+    private enum CodingKeys: String, CodingKey { case version, days, mealDefaultDays, fixedTasks, fixedTaskDays, categories, calendarKinds }
 }
 
 extension PlannerData {
@@ -131,6 +132,7 @@ extension PlannerData {
         mealDefaultDays = try values.decodeIfPresent(Set<String>.self, forKey: .mealDefaultDays) ?? []
         fixedTasks = try values.decodeIfPresent([FixedTask].self, forKey: .fixedTasks)
         fixedTaskDays = try values.decodeIfPresent([String: Set<UUID>].self, forKey: .fixedTaskDays) ?? [:]
+        calendarKinds = try values.decodeIfPresent([String: TaskKind].self, forKey: .calendarKinds) ?? [:]
         categories = try values.decodeIfPresent([TaskCategory].self, forKey: .categories) ?? TaskCategory.defaults
     }
 }
